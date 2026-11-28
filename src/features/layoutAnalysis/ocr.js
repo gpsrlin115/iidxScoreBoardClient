@@ -1,4 +1,5 @@
 import { extractChartText } from './ocrText.js';
+import { recoverBannerRows } from './ocrRowRecovery.js';
 import { sampleAcross } from './videoSampling.js';
 
 export const ocrCrop = (width, height) => ({
@@ -75,8 +76,9 @@ export const recognizeChartText = async (video, onProgress = () => {}, contentRe
   const texts = [];
   const lines = [];
   const sharedFrames = [];
+  const selected = frames.slice(0, 3);
   try {
-    for (const frame of frames.slice(0, 3)) {
+    for (const frame of selected) {
       // Line structure and per-word confidence are what separate the title from
       // the rest of the banner, so the recogniser is asked for both. Collapsing
       // it all into one string is what sent a whole screen of text as a title.
@@ -92,10 +94,15 @@ export const recognizeChartText = async (video, onProgress = () => {}, contentRe
         lines: frameLines, text, width: frame.canvas.width, height: frame.canvas.height,
       });
     }
+    const result = extractChartText(lines, texts, video.srcObject ? { sharedFrames } : undefined);
+    if (sharedFrames.length && !result.titles.length && !result.artists.length) {
+      const recovered = await recoverBannerRows(worker, selected.map(frame => frame.canvas));
+      if (recovered) return { ...result, ...recovered };
+    }
+    return result;
   } catch (error) {
     throw new Error(`공유 영상의 문자를 인식하지 못했습니다. ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     await worker.terminate();
   }
-  return extractChartText(lines, texts, video.srcObject ? { sharedFrames } : undefined);
 };

@@ -24,11 +24,8 @@ const repeatedRawTitle = (frames) => {
   return supported ? [supported[0].text] : [];
 };
 
-export const sharedTitleCandidates = (frames) => {
-  // Tiny fragments repeat across frames too, but are not enough to identify a
-  // song. A short title passes only in the capital form IIDX prints, and like
-  // any title it still needs two frames; look-alike short readings can agree.
-  const found = frames.map(titleFromFrame).filter((item) => item
+export const agreedTitleCandidates = (items) => {
+  const found = items.filter((item) => item
     && (normalizedTitle(item.text).length >= 5 || isShortCapitalTitle(item.text)));
   const sameTitle = (left, right) => {
     if (agrees(left, right)) return true;
@@ -38,7 +35,7 @@ export const sharedTitleCandidates = (frames) => {
   const groups = found.map((anchor) => found.filter((item) => sameTitle(anchor, item)));
   const supported = groups.filter((group) => group.length >= 2)
     .sort((a, b) => b.length - a.length)[0];
-  if (!supported) return repeatedRawTitle(frames);
+  if (!supported) return [];
   const exactCount = (item) => supported.filter((other) => normalizedTitle(other.text) === normalizedTitle(item.text)).length;
   const ordered = [...supported].sort((a, b) => exactCount(b) - exactCount(a)
     || (b.line.confidence ?? 0) - (a.line.confidence ?? 0));
@@ -49,3 +46,7 @@ export const sharedTitleCandidates = (frames) => {
   return titleCandidates([ordered[0].line]);
 };
 
+export const sharedTitleCandidates = (frames) => {
+  const titles = agreedTitleCandidates(frames.map(titleFromFrame));
+  return titles.length ? titles : repeatedRawTitle(frames);
+};
