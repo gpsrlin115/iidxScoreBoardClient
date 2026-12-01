@@ -89,6 +89,11 @@ test('difficulty and timer text cannot become title or artist evidence', async (
   const level = await recognize([panel(), panel()], ['ANOTHER12', 'Lv11', 'ANOTHER12', 'Lv11']);
   assert.deepEqual(level.result, { titles: [], artists: [] });
   assert.equal((await recognize([panel(0, true), panel(0, true)], [])).calls, 0);
+  // A misread timer still shows its clock, and is not read a second time.
+  const timer = 'a (E200) TIME LMT 00:00)!';
+  const misread = await recognize([panel(), panel()], ['STEEL NEEDLE', timer, 'STEEL NEEDLE', timer]);
+  assert.deepEqual(misread.result.artists, []);
+  assert.equal(misread.calls, 4);
 });
 
 test('a faint artist row is read once more at twice the size', async () => {
