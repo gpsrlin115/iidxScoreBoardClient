@@ -10,6 +10,11 @@ const rawBannerTitle = ({ text }) => {
     // pair; the middle line is evidence, not a proposed song title.
     if (![...lines[index + 2].matchAll(DIFFICULTY_PATTERN)].length
       || [...lines[index + 1].matchAll(DIFFICULTY_PATTERN)].length) continue;
+    // The middle line has to read as an artist. A decoration line between the
+    // artist and the difficulty shifted the window down by one, and the artist
+    // went out as the title. Nearly every artist has a word of three or more
+    // letters or digits. What the recogniser makes of a graphic rarely does.
+    if (!lines[index + 1].split(/\s+/).some((word) => word.replace(/[^\p{L}\p{N}]/gu, '').length >= 3)) continue;
     const words = lines[index].split(/\s+/).filter((word) => !SCREEN_WORDS.has(word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')));
     const core = wordCore(words).join(' ');
     if (core.split(/\s+/).length >= 2 && normalizedTitle(core).length >= 7) return { text: core };

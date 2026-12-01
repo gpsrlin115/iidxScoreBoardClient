@@ -1,5 +1,5 @@
 import { findBannerRows } from './ocrRows.js';
-import { cleanWords, shortTitleReading, SCREEN_WORDS } from './ocrTitle.js';
+import { cleanWords, hasClock, shortTitleReading, SCREEN_WORDS } from './ocrTitle.js';
 import { agreedTitleCandidates } from './ocrShared.js';
 import { agreedArtistCandidates } from './ocrArtist.js';
 
@@ -14,6 +14,7 @@ const samePosition = (a, b) => a.every((box, i) => {
 });
 
 const screenLabel = text => {
+  if (hasClock(text)) return true;
   const words = text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
   return words.every(word => SCREEN_WORDS.has(word)
     || /^(?:\d+|ex|fc|aaa|(?:lv|level|another|hyper|normal|leggendaria|beginner)\d*)$/.test(word));
