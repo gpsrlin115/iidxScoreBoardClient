@@ -90,3 +90,25 @@ test('difficulty and timer text cannot become title or artist evidence', async (
   assert.deepEqual(level.result, { titles: [], artists: [] });
   assert.equal((await recognize([panel(0, true), panel(0, true)], [])).calls, 0);
 });
+
+test('a faint artist row is read once more at twice the size', async () => {
+  const faint = { text: 'D.J. Amuro', confidence: 20 };
+  const clear = { text: 'D.J. Amuro', confidence: 92 };
+  const read = await recognize([panel(), panel()], ['AA', faint, clear, 'AA', faint, clear]);
+  assert.deepEqual(read.result.artists, ['D.J. Amuro']);
+  assert.equal(read.calls, 6);
+  assert.equal(read.widths[2], read.widths[1] * 2);
+  // The enlarged reading has to be confident as well.
+  const still = await recognize([panel(), panel()], ['AA', faint, faint, 'AA', faint, faint]);
+  assert.deepEqual(still.result.artists, []);
+  // A row read as two lines is also read again.
+  const split = await recognize([panel(), panel()], ['AA', ['dj', 'REMO-CON'], 'dj REMO-CON', 'AA', ['dj', 'REMO-CON'], 'dj REMO-CON']);
+  assert.deepEqual(split.result.artists, ['dj REMO-CON']);
+});
+
+test('a title row is never read a second time', async () => {
+  const unclear = ['feat.', 'Aikapin'];
+  const read = await recognize([panel(), panel()], [unclear, 'RoughSkreamZ', unclear, 'RoughSkreamZ']);
+  assert.deepEqual(read.result, { titles: [], artists: ['RoughSkreamZ'] });
+  assert.equal(read.calls, 4);
+});
