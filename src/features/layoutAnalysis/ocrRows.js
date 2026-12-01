@@ -1,6 +1,13 @@
+// How much darker the panel must be than what is just above its top edge.
+// The teal and silver screens measured so far pass at 40. The pink-gray screen
+// draws only a faint separator, 6.75-27.5 across sampled points, and had no
+// edge at 40. A frame tries 10 only when 40 finds no rows, so a screen with a
+// strong edge never trades it for a longer faint one.
+const EDGE_DROPS = [40, 10];
+
 // Locate the dark title panel below a long horizontal brightness transition.
 // All coordinates are relative to the sampled video, including translated 1P/2P layouts.
-function panelEdges(data, width, height) {
+function panelEdges(data, width, height, drop) {
   const luma = (x, y) => {
     const i = 4 * (y * width + x);
     return (data[i] + 2 * data[i + 1] + data[i + 2]) / 4;
@@ -11,7 +18,7 @@ function panelEdges(data, width, height) {
   for (let y = dy; y < height * 0.45; y += dy) {
     let left = null;
     for (let x = 0; x <= width + step; x += step) {
-      const edge = x < width && luma(x, y + dy) < 80 && luma(x, y - dy) - luma(x, y + dy) > 40;
+      const edge = x < width && luma(x, y + dy) < 80 && luma(x, y - dy) - luma(x, y + dy) > drop;
       if (edge && left === null) left = x;
       if (!edge && left !== null) {
         if (x - left >= width * 0.18) edges.push({ left, right: Math.min(x, width), y });
@@ -54,8 +61,16 @@ function textBands(data, width, height, edge) {
     && b.bottom - b.top <= height * 0.2 && b.right - b.left < (end - start) * 0.97);
 }
 
-export function findBannerRows({ data, width, height }) {
-  for (const edge of panelEdges(data, width, height)) {
+export function findBannerRows(image) {
+  for (const drop of EDGE_DROPS) {
+    const rows = rowsBelowEdges(image, drop);
+    if (rows) return rows;
+  }
+  return null;
+}
+
+function rowsBelowEdges({ data, width, height }, drop) {
+  for (const edge of panelEdges(data, width, height, drop)) {
     const [title, artist] = textBands(data, width, height, edge);
     if (!artist) continue;
     const span = edge.right - edge.left;
