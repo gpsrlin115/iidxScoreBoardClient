@@ -1,4 +1,4 @@
-import { isSymbolsOnly } from './ocrTitle.js';
+import { hasClock, isSymbolsOnly } from './ocrTitle.js';
 import { normalizedTitle, agrees } from './ocrAgreement.js';
 import { titleFromFrame } from './ocrBanner.js';
 import { MAX_OCR_TEXT } from './ocrLimits.js';
@@ -35,9 +35,8 @@ const artistForms = (line) => {
  * title line even when its text was too unclear to send. Without that line
  * and its coordinates, no artist is inferred.
  */
-export const sharedArtistCandidates = (frames) => {
-  const found = frames.map(titleFromFrame).filter((item) => item?.artist)
-    .map(({ artist }) => ({ line: artist.line, ...artistForms(artist.line) }))
+export const agreedArtistCandidates = (lines) => {
+  const found = lines.map((line) => ({ line, ...artistForms(line) }))
     .filter((item) => normalizedTitle(item.whole).length >= MIN_ARTIST_LENGTH);
   const supported = found.map((anchor) => found.filter((item) => agrees(anchor, item)))
     .filter((group) => group.length >= 2).sort((a, b) => b.length - a.length)[0];
@@ -48,3 +47,15 @@ export const sharedArtistCandidates = (frames) => {
     .map((text) => text.slice(0, MAX_OCR_TEXT));
 };
 
+// Pairing goes by position, so whatever lies under a large line can pass as its
+// artist. A timer, "a (E200) TIME LMT 00:00)!", read alike in two frames went
+// out as one. Its clock gives it away, and so does how faintly it was read:
+// of the 87 lines pairing took for an artist across the diagnosis recordings,
+// none was the artist, and 53 read below 50. The row reader asks the same.
+const MIN_PAIRED_CONFIDENCE = 50;
+const plausibleArtist = (line) => (line.confidence ?? 0) >= MIN_PAIRED_CONFIDENCE && !hasClock(line.text);
+
+export const sharedArtistCandidates = frames => agreedArtistCandidates(
+  frames.map(titleFromFrame).filter(item => item?.artist).map(item => item.artist.line)
+    .filter(plausibleArtist),
+);

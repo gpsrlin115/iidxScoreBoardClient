@@ -19,6 +19,15 @@ export const SCREEN_WORDS = new Set([
   'pacemaker', 'max', 'combo', 'clear', 'fullcombo', 'played',
 ]);
 
+/**
+ * Whether a line shows a clock, as the timer "TIME LIMIT 00:00" does.
+ *
+ * The timer's words can be misread out of SCREEN_WORDS ("TIME LMT"), and one
+ * read alike in two frames went out as the artist. The clock survives the
+ * misreading. No song title or artist in the chart catalog contains one.
+ */
+export const hasClock = (text) => /\d{1,2}\s*:\s*\d{2}/u.test(String(text ?? '').normalize('NFKC'));
+
 // Below this a word is usually a graphic the recogniser tried to read as text.
 const MIN_WORD_CONFIDENCE = 50;
 export const MIN_TITLE_LENGTH = 2;
