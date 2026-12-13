@@ -34,8 +34,8 @@ const search = async request => {
   }
 };
 const rows = [];
-const interactive = cases.some(row => row.mode === 'youtube' && row.split === (process.env.SPLIT || 'development'));
-const reader = await openReader(resolve(process.env.CLIENT_ROOT || '.'), dir, interactive);
+const live = cases.some(row => row.mode === 'youtube' && row.split === (process.env.SPLIT || 'development'));
+const reader = await openReader(resolve(process.env.CLIENT_ROOT || '.'), dir, live);
 try {
   for (const row of cases) {
     if (row.split !== (process.env.SPLIT || 'development')) continue;
