@@ -40,20 +40,45 @@ export function measure(row, ocr, search, match, timing) {
       heapBytes: ocr.heapBytes, ocrMs: ocr.ocrMs, browserMs: ocr.browserMs } };
 }
 
-export function validateCases(cases) {
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+
+// One upload can be listed as a live row, under a new name or as its downloaded <id>.mp4.
+export function youtubeId(row) {
+  const found = [row.videoId];
+  try {
+    const url = new URL(row.url);
+    found.push(url.searchParams.get('v'), url.pathname.split('/').pop());
+  } catch { /* no address */ }
+  if (typeof row.file === 'string') found.push(row.file.split('/').pop().replace(/\.[^.]+$/, ''));
+  return found.find(id => typeof id === 'string' && YOUTUBE_ID.test(id)) ?? null;
+}
+
+/** The video a measurement point was taken from. */
+export const sourceOf = row => row.sourceId || youtubeId(row) || row.id;
+
+/**
+ * `others` are rows of other manifests, such as the development set while an
+ * evaluation manifest runs. They are checked for split overlap only.
+ */
+export function validateCases(cases, others = []) {
   const ids = new Map();
   const seen = new Set();
-  for (const row of cases) {
+  for (const row of [...cases, ...others]) {
     if (!row.id || !['development', 'evaluation'].includes(row.split)) throw new Error('Missing split or id');
+  }
+  for (const row of cases) {
     const key = JSON.stringify([row.id, row.mode, row.at || 0]);
     if (seen.has(key)) throw new Error('Duplicate measurement');
     seen.add(key);
-    for (const identity of [row.id, row.sourceId, row.file].filter(Boolean)) {
+    if (row.answer?.layout && (!row.answer.independent || !/^[1-7]{7}$/.test(row.answer.layout)
+        || new Set(row.answer.layout).size !== 7)) throw new Error('Invalid or non-independent layout label');
+  }
+  for (const row of [...cases, ...others]) {
+    const youtube = youtubeId(row);
+    for (const identity of [row.id, row.sourceId, row.file, youtube && 'youtube:' + youtube].filter(Boolean)) {
       if (ids.has(identity) && ids.get(identity) !== row.split) throw new Error('Video overlaps evaluation split');
       ids.set(identity, row.split);
     }
-    if (row.answer?.layout && (!row.answer.independent || !/^[1-7]{7}$/.test(row.answer.layout)
-        || new Set(row.answer.layout).size !== 7)) throw new Error('Invalid or non-independent layout label');
   }
 }
 
