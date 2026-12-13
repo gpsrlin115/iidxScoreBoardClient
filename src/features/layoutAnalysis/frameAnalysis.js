@@ -1,3 +1,4 @@
+import { fuseBands } from './bandFusion.js';
 import { createEventDetector } from './laneEvents.js';
 import { detectStableSegments } from './stableSegments.js';
 import { detectJudgementRow, redRowOccupancy } from './judgementLine.js';
@@ -39,7 +40,7 @@ const rowSignature = (image) => {
  * read by the same code. `push` draws what it needs and closes the frame at
  * once — a frame held open keeps a decoder buffer from being reused.
  */
-export const createFrameAnalyzer = ({ height, fps, durationMs, geometry, clock = 'media', source = 'playback', onProgress }) => {
+export const createFrameAnalyzer = ({ height, fps, durationMs, geometry, clock = 'media', source = 'playback', fusion = false, onProgress }) => {
   const bandHeight = analysisBandHeight(geometry);
   if (geometry.laneCenters?.length !== 8 || geometry.laneWidths?.length !== 8) {
     // Refusing beats guessing. Falling back to eight equal bins is what made
@@ -124,7 +125,9 @@ export const createFrameAnalyzer = ({ height, fps, durationMs, geometry, clock =
           }),
         };
       });
-      const chosen = pickBand(read);
+      const best = pickBand(read);
+      const stableSegments = detectStableSegments({ samples, durationMs: best.durationMs, roiHeight: field.height });
+      const chosen = fusion ? fuseBands(read, best, stableSegments) : best;
       const { events, laneEventCounts, fps: measured, durationMs: capturedMs } = chosen;
       const wallFrom = startedAt ?? work.firstFrameAt;
       return {
@@ -136,6 +139,7 @@ export const createFrameAnalyzer = ({ height, fps, durationMs, geometry, clock =
             wallMs: wallFrom === null ? 0 : performance.now() - wallFrom,
           }),
           source,
+          ...(fusion && { fusedWindows: chosen.fusedWindows || 0 }),
           workMsPerFrame: timesMs.length ? work.ms / timesMs.length : 0,
           workMsMax: work.maxMs,
           // Kept for the diagnostics file, so a gap can be looked at frame by frame.
@@ -144,7 +148,7 @@ export const createFrameAnalyzer = ({ height, fps, durationMs, geometry, clock =
         },
         // The band that was actually read, so the answer says where it looked.
         geometry: { ...geometry, analysisY: chosen.bandY },
-        stableSegments: detectStableSegments({ samples, durationMs: capturedMs, roiHeight: field.height }),
+        stableSegments,
         normalizationProfile: measured >= 50 ? 'BROWSER_STANDARD_RATE' : 'BROWSER_LOW_RATE',
         laneEventCounts, events,
       };

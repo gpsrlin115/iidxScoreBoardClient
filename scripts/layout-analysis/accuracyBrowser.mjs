@@ -27,13 +27,13 @@ export async function openReader(root, privateDir, interactive = false) {
   });
   return {
     close: () => Promise.all([browser.close(), server.close()]),
-    async read(row, v2) {
+    async read(row, v2, notes, fusion) {
       const page = await context.newPage();
       try {
         await page.goto(url + 'benchmark.html');
         const live = row.mode === 'youtube';
         if (!live) await page.setInputFiles('input', resolve(privateDir, row.file));
-        const result = page.evaluate(async ({ simulated, live, at, v2, contentRect }) => {
+        const result = page.evaluate(async ({ simulated, live, at, v2, notes, fusion, contentRect }) => {
           const source = document.querySelector('video');
           const file = document.querySelector('input').files[0];
           let video = source;
@@ -77,21 +77,38 @@ export async function openReader(root, privateDir, interactive = false) {
           }
           const start = performance.now();
           let geometry;
-          if (v2 && !simulated) {
+          if (notes || (v2 && !simulated)) {
             const { detectGeometryMultiFrame } = await import('/src/features/layoutAnalysis/geometryPipeline.js');
-            geometry = await detectGeometryMultiFrame(video, { contentRect }).catch(() => null);
+            geometry = await detectGeometryMultiFrame(video, { contentRect, advanced: notes }).catch(() => null);
           }
           const reading = performance.now();
-          const value = await recognizeChartText(video, undefined, contentRect, { v2, side: geometry?.side });
+          const value = await recognizeChartText(video, undefined, contentRect, { v2, side: geometry?.side })
+            .catch(error => { if (!notes) throw error; return { ocrUnavailable: true }; });
           const result = { width: video.videoWidth, height: video.videoHeight,
-            ocrMs: Math.round(performance.now() - reading), heapBytes: performance.memory?.usedJSHeapSize,
+            ocrMs: Math.round(performance.now() - reading), ocrUnavailable: !!value.ocrUnavailable, heapBytes: performance.memory?.usedJSHeapSize,
             titles: value.titles, artists: value.artists, difficulties: value.difficulties,
             evidence: value.evidence, difficultyConflict: value.difficultyConflict,
             level: value.levels?.best?.level, colorDifficulty: value.colorDifficulty,
             textDifficulty: value.textDifficulty, difficultyEvidence: value.difficultyEvidence };
+          if (notes) {
+            try {
+              if (!geometry) throw new Error('geometry');
+              result.geometrySide = geometry.side;
+              result.failure = 'notes';
+              const { startAnalysis } = await import('/src/features/layoutAnalysis/analysisRun.js');
+              const track = video.srcObject?.getVideoTracks()[0];
+              const { analysisStartSeconds } = await import('/src/features/layoutAnalysis/videoSampling.js');
+              const startSeconds = analysisStartSeconds(source);
+              const durationMs = live ? 30000 : Math.min(30000, (source.duration - startSeconds) * 1000);
+              result.observedNotes = await startAnalysis({ source: simulated || live ? { kind:'stream', track }
+                : { kind:'file', file, startSeconds }, geometry, width: video.videoWidth,
+                height: video.videoHeight, durationMs, fusion }).result;
+              result.failure = null;
+            } catch { result.failure ||= 'geometry'; }
+          }
           result.browserMs = Math.round(performance.now() - start);
           return result;
-        }, { live, simulated: row.mode === 'simulated', at: row.at || 0, v2,
+        }, { live, simulated: row.mode === 'simulated', at: row.at || 0, v2, notes, fusion,
           contentRect: row.contentRect || null });
         let timer;
         try {

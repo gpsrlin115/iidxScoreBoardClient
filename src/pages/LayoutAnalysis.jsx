@@ -1,18 +1,14 @@
-import { useCallback, useRef, useState } from 'react';
-import { ENABLE_LAYOUT_V2 } from '../config/features';
+import { useCallback, useState } from 'react';
+import { ENABLE_LAYOUT_V2, ENABLE_LAYOUT_V3 } from '../config/features';
 import { songSearchRequest } from '../features/layoutAnalysis/songSearch';
+import { useLayoutRun } from '../features/layoutAnalysis/useLayoutRun';
 import { readBanner } from '../features/layoutAnalysis/prepareAnalysis';
 import CandidateList from '../components/layout-analysis/CandidateList';
 import clsx from 'clsx';
-import { layoutAnalysisApi } from '../api/layoutAnalysis';
 import { GEOMETRY_SOURCE_LABEL } from '../features/layoutAnalysis/detector';
 import { detectGeometryMultiFrame } from '../features/layoutAnalysis/geometryPipeline';
-import { analysisStartSeconds } from '../features/layoutAnalysis/videoSampling';
-import { candidateKey, chartIdentity, SUPPORTED_DIFFICULTIES } from '../features/layoutAnalysis/candidates';
-import { describeMatch, selectionAfterRematch } from '../features/layoutAnalysis/matchResult';
+import { candidateKey, SUPPORTED_DIFFICULTIES } from '../features/layoutAnalysis/candidates';
 import { resetAnalysisArtifacts } from '../features/layoutAnalysis/sessionReset';
-import { extractionProblem } from '../features/layoutAnalysis/observedNotes';
-import { startAnalysis } from '../features/layoutAnalysis/analysisRun';
 import { useCandidateSearch } from '../features/layoutAnalysis/useCandidateSearch';
 import { describeOcr } from '../features/layoutAnalysis/ocrStatus';
 import AnalysisStatus from '../components/layout-analysis/AnalysisStatus';
@@ -20,30 +16,24 @@ import ResultPanel from '../components/layout-analysis/ResultPanel';
 import MediaSourcePanel from '../components/layout-analysis/MediaSourcePanel';
 import GeometryFields from '../components/layout-analysis/GeometryFields';
 import { useAnalysisMedia } from '../features/layoutAnalysis/useAnalysisMedia';
-import { supportsRecordedCapture } from '../features/layoutAnalysis/recordedCapture';
 
 const fieldClass = 'w-full border border-line-strong bg-night px-3 py-2 text-sm text-ink outline-none focus:border-accent';
 const buttonClass = 'border border-line-strong px-3 py-2 text-xs text-text2 transition hover:border-accent hover:text-ink disabled:cursor-not-allowed disabled:opacity-40';
 const errorMessage = (error) => error?.appError?.message || error?.message || String(error);
-const MIN_ANALYSIS_SECONDS = 15;
 
 const LayoutAnalysis = () => {
-  const runRef = useRef(null);
-
   const [ocr, setOcr] = useState({ titles: [], difficulties: [], artists: [] });
   const [search, setSearch] = useState('');
   const [manualDifficulty, setManualDifficulty] = useState('');
   const [status, setStatus] = useState('로컬 MP4 파일 또는 YouTube 링크를 준비하세요.');
   const { candidates, selected, setCandidates, setSelected, findCandidates: searchCandidates } = useCandidateSearch({ setStatus });
   const [progress, setProgress] = useState(0);
-  const [running, setRunning] = useState(false);
   const [searching, setSearching] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [detecting, setDetecting] = useState(false);
-  const [result, setResult] = useState(null);
-  // Note events of the last analysis, kept so a suggested re-match skips a second
-  // capture. State rather than a ref: the result panel renders from it.
-  const [keptNotes, setKeptNotes] = useState(null);
+  const { running, result, keptNotes, setResult, setKeptNotes, stopRun, analyze } = useLayoutRun({
+    setStatus, setProgress, setCandidates, setSelected, setOcr,
+  });
   const [actionNotice, setActionNotice] = useState('');
 
   const resetAnalysis = useCallback(
@@ -54,28 +44,21 @@ const LayoutAnalysis = () => {
       setManualDifficulty('');
       setActionNotice('');
     },
-    [setCandidates, setSelected],
+    [setCandidates, setSelected, setKeptNotes, setResult],
   );
 
-  const stopRun = useCallback(() => {
-    runRef.current?.cancel();
-    runRef.current = null;
-    setRunning(false);
-  }, []);
-
   const media = useAnalysisMedia({ stopRun, resetAnalysis, setStatus,
-    setSearch: ENABLE_LAYOUT_V2 ? (title) => { if (!title) setSearch(''); } : setSearch });
-  const { mode, youtube, captureReady, size, geometry, setGeometry, activeVideo,
-    stopTab, fileRef, streamRef, mediaReady } = media;
+    setSearch: ENABLE_LAYOUT_V2 || ENABLE_LAYOUT_V3 ? (title) => { if (!title) setSearch(''); } : setSearch });
+  const { mode, youtube, size, geometry, setGeometry, activeVideo, stopTab, mediaReady } = media;
   const busy = running || recognizing || detecting || searching || media.connecting;
   const request = (value) => songSearchRequest({
     youtube: mode === 'youtube' ? youtube : null, query: search, difficulty: manualDifficulty, ocr: value,
   });
 
   const updateGeometry = (value) => {
-    // Without version 2 a measured or edited area leaves the banner reading,
+    // Without version 2 or 3 a measured or edited area leaves the banner reading,
     // the candidates and the last result as they were.
-    if (!ENABLE_LAYOUT_V2) {
+    if (!ENABLE_LAYOUT_V2 && !ENABLE_LAYOUT_V3) {
       setGeometry(value);
       return;
     }
@@ -98,7 +81,7 @@ const LayoutAnalysis = () => {
     setActionNotice('');
     setStatus('여러 프레임에서 플레이필드와 판정선을 재는 중입니다…');
     try {
-      const measured = await detectGeometryMultiFrame(activeVideo(), { contentRect: media.contentRect,
+      const measured = await detectGeometryMultiFrame(activeVideo(), { contentRect: media.contentRect, advanced: ENABLE_LAYOUT_V3,
         onProgress: (ratio) => current() && setProgress(Math.round(ratio * 100)) });
       if (!current()) return;
       updateGeometry(measured);
@@ -123,7 +106,7 @@ const LayoutAnalysis = () => {
       const { ocr: value } = await readBanner(media, current, (ratio) => current() && setProgress(ratio * 100), ENABLE_LAYOUT_V2);
       if (!current()) return;
       setOcr(value);
-      if (ENABLE_LAYOUT_V2) {
+      if (ENABLE_LAYOUT_V2 || ENABLE_LAYOUT_V3) {
         // Song candidates are searched from this reading, never from the box.
         setCandidates([]);
         setSelected(null);
@@ -152,110 +135,7 @@ const LayoutAnalysis = () => {
     } finally { setSearching(false); }
   };
 
-  const analyze = async () => {
-    const video = activeVideo();
-    if (!mediaReady || !video || !geometry || !candidateKey(selected) || (mode === 'youtube' && !captureReady)) {
-      setStatus('영상, 분석 영역과 정확한 채보를 모두 준비하세요.');
-      return;
-    }
-    if (mode === 'file' && !('VideoDecoder' in window)) {
-      setStatus('로컬 MP4 분석은 Chrome·Edge 94 이상, Firefox 130 이상, Safari 16.4 이상에서 됩니다.');
-      return;
-    }
-    if (mode === 'youtube' && typeof globalThis.MediaStreamTrackProcessor !== 'function' && !supportsRecordedCapture()) {
-      setStatus('공유 영상 분석에는 최신 데스크톱 Firefox·Chrome·Edge가 필요합니다.');
-      return;
-    }
-    if (geometry.source === 'browser-auto-fallback') {
-      setStatus('자동 검출하거나 좌표 하나를 수정해 플레이필드 영역을 확인하세요.');
-      return;
-    }
-    let source;
-    let durationMs = 30_000;
-    if (mode === 'file') {
-      const startSeconds = analysisStartSeconds(video);
-      const remaining = video.duration - startSeconds;
-      if (remaining < MIN_ANALYSIS_SECONDS) {
-        setStatus(`남은 구간이 ${remaining.toFixed(1)}초뿐입니다. 최소 ${MIN_ANALYSIS_SECONDS}초가 필요합니다. 재생바를 앞쪽으로 옮기세요.`);
-        return;
-      }
-      durationMs = Math.min(30_000, remaining * 1000);
-      source = { kind: 'file', file: fileRef.current, startSeconds };
-    } else {
-      source = { kind: 'stream', track: streamRef.current?.getVideoTracks()[0] };
-    }
-    stopRun();
-    setRunning(true);
-    setResult(null);
-    setProgress(0);
-    setStatus(mode === 'file'
-      ? `${Math.round(source.startSeconds)}초부터 ${Math.round(durationMs / 1000)}초 구간을 파일에서 바로 읽는 중입니다. 다른 창을 봐도 됩니다…`
-      : media.needsPlayerWindow ? '공유 영상을 30초간 수집한 뒤 분석합니다. 영상 공유 창의 재생을 유지하세요…'
-        : '영상은 브라우저에 둔 채 노트 이벤트를 추출하는 중입니다…');
-    const run = startAnalysis({
-      source, geometry, width: video.videoWidth, height: video.videoHeight, durationMs,
-      onProgress: (ratio) => setProgress(ratio * 100),
-    });
-    runRef.current = run;
-
-    let observedNotes;
-    try {
-      observedNotes = await run.result;
-    } catch (error) {
-      if (error?.name === 'AbortError') return;
-      setStatus(errorMessage(error));
-      stopRun();
-      if (mode === 'youtube') stopTab();
-      return;
-    }
-    runRef.current = null;
-    setKeptNotes(observedNotes);
-    const problem = extractionProblem(observedNotes);
-    if (problem) {
-      setResult({ status: 'NOT_SENT', clientProblem: problem });
-      setStatus(problem);
-      stopRun();
-      if (mode === 'youtube') stopTab();
-      return;
-    }
-    setStatus('5,040개 배열 후보를 비교하는 중입니다…');
-    try {
-      const match = await layoutAnalysisApi.match({
-        inputSource: mode === 'file' ? 'LOCAL_FILE' : 'YOUTUBE_TAB',
-        videoId: mode === 'youtube' ? youtube?.videoId : null,
-        ...chartIdentity(selected),
-        observedNotes,
-      });
-      setResult(match);
-      setProgress(100);
-      setStatus(describeMatch(match));
-    } catch (error) {
-      setStatus(errorMessage(error));
-    } finally {
-      stopRun();
-      if (mode === 'youtube') stopTab();
-    }
-  };
-
-  const rematchSuggested = async () => {
-    const observedNotes = keptNotes;
-    const textageChartKey = result?.suggestedTextageChartKey;
-    if (!observedNotes || !textageChartKey) return;
-    setStatus('제안된 채보로 다시 대조하는 중입니다…');
-    try {
-      const match = await layoutAnalysisApi.match({
-        inputSource: mode === 'file' ? 'LOCAL_FILE' : 'YOUTUBE_TAB',
-        videoId: mode === 'youtube' ? youtube?.videoId : null,
-        textageChartKey,
-        observedNotes,
-      });
-      setResult(match);
-      setSelected(selectionAfterRematch(match) ?? selected);
-      setStatus(describeMatch(match));
-    } catch (error) {
-      setStatus(errorMessage(error));
-    }
-  };
+  const replay = (chart) => analyze(media, { chart, reuse: true });
 
   const cancel = () => {
     stopRun();
@@ -290,15 +170,24 @@ const LayoutAnalysis = () => {
 
         <CandidateList candidates={candidates} selected={selected} onSelect={setSelected} disabled={busy} />
 
+        {ENABLE_LAYOUT_V3 && !running && (
+          <div className="flex flex-wrap gap-2">
+            <button className={buttonClass} type="button" disabled={busy || !mediaReady}
+              onClick={() => analyze(media, { automatic: true, request })}>곡과 배치 자동 분석 · 1회 사용</button>
+            {keptNotes && result?.status !== 'NOT_SENT' && <button className={buttonClass} type="button" disabled={busy || !candidateKey(selected)}
+              onClick={() => replay(selected)}>선택한 채보로 같은 노트 다시 대조 · 1회 사용</button>}
+          </div>
+        )}
+
         <div className="flex items-center gap-3 border border-line bg-panel p-4">
           <AnalysisStatus status={status} progress={progress} />
-          {running ? <button className={buttonClass} type="button" onClick={cancel}>취소</button> : <button className={clsx(buttonClass, 'border-accent text-accent')} type="button" onClick={analyze} disabled={!mediaReady || !candidateKey(selected) || !geometry || geometry.source === 'browser-auto-fallback' || busy}>30초 분석</button>}
+          {running ? <button className={buttonClass} type="button" onClick={cancel}>취소</button> : <button className={clsx(buttonClass, 'border-accent text-accent')} type="button" onClick={() => analyze(media, { chart: selected })} disabled={!mediaReady || !candidateKey(selected) || !geometry || geometry.source === 'browser-auto-fallback' || busy}>30초 분석</button>}
         </div>
 
         <ResultPanel
           result={result}
           canRematch={Boolean(keptNotes)}
-          onRematch={rematchSuggested}
+          onRematch={() => analyze(media, { chart: { textageChartKey: result.suggestedTextageChartKey }, reuse: true, suggested: true })}
           busy={busy}
           observedNotes={keptNotes}
           videoId={mode === 'youtube' ? youtube?.videoId ?? null : null}
@@ -311,7 +200,7 @@ const LayoutAnalysis = () => {
         {geometry && <p className={clsx('mb-3 font-mono text-[10px]', geometry.source === 'browser-auto-fallback' ? 'text-danger' : 'text-accent')}>
           {GEOMETRY_SOURCE_LABEL[geometry.source] || geometry.source}
         </p>}
-        <GeometryFields geometry={geometry} size={size} allowSide={ENABLE_LAYOUT_V2} onChange={updateGeometry} disabled={busy} />
+        <GeometryFields geometry={geometry} size={size} allowSide={ENABLE_LAYOUT_V2 || ENABLE_LAYOUT_V3} onChange={updateGeometry} disabled={busy} />
         <div className="mt-4 border-l-2 border-accent bg-night p-3 text-[11px] leading-relaxed text-muted">서버 요청에는 영상·Blob·이미지가 포함되지 않습니다. YouTube 공유 트랙은 완료·취소·화면 전환 시 정지됩니다.</div>
       </aside>
     </div>

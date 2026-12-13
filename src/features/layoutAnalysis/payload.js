@@ -1,3 +1,4 @@
+import { cleanSongSearch } from './songSearch.js';
 import { clampObservedNotes } from './observedNotes.js';
 import { TEXTAGE_CHART_KEY } from './candidates.js';
 
@@ -36,23 +37,31 @@ export const buildLayoutMatchPayload = ({ inputSource, videoId = null, chartId =
   if ((key === null) === (id === null)) {
     throw new Error('채보는 textageChartKey 또는 chartId 중 하나로만 지목할 수 있습니다.');
   }
-  const clamped = clampObservedNotes(observedNotes);
-  assertObservedNotes(clamped);
   return {
     inputSource,
     videoId,
     // Only the identifier in use is emitted. The server rejects unknown fields
     // outright and `songKey` is not a request field at all.
     ...(key ? { textageChartKey: key } : { chartId: id }),
-    observedNotes: {
-      schemaVersion: clamped.schemaVersion,
-      fps: clamped.fps,
-      durationMs: clamped.durationMs,
-      geometry: cleanGeometry(clamped.geometry),
-      stableSegments: (clamped.stableSegments || []).map(({ startMs, endMs }) => ({ startMs, endMs })),
-      normalizationProfile: clamped.normalizationProfile || 'BROWSER_H264',
-      laneEventCounts: [...clamped.laneEventCounts],
-      events: clamped.events.map(({ timeMs, lane, kind = 'tap', quality = 1 }) => ({ timeMs, lane, kind, quality })),
-    },
+    observedNotes: cleanNotes(observedNotes),
   };
 };
+
+const cleanNotes = (observedNotes) => {
+  const clamped = clampObservedNotes(observedNotes);
+  assertObservedNotes(clamped);
+  return {
+    schemaVersion: clamped.schemaVersion,
+    fps: clamped.fps,
+    durationMs: clamped.durationMs,
+    geometry: cleanGeometry(clamped.geometry),
+    stableSegments: (clamped.stableSegments || []).map(({ startMs, endMs }) => ({ startMs, endMs })),
+    normalizationProfile: clamped.normalizationProfile || 'BROWSER_H264',
+    laneEventCounts: [...clamped.laneEventCounts],
+    events: clamped.events.map(({ timeMs, lane, kind = 'tap', quality = 1 }) => ({ timeMs, lane, kind, quality })),
+  };
+};
+
+export const buildAutoPayload = ({ inputSource, videoId = null, observedNotes, search }) => ({
+  inputSource, videoId, observedNotes: cleanNotes(observedNotes), search: search ? cleanSongSearch(search) : null,
+});
