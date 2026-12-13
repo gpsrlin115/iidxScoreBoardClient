@@ -181,8 +181,10 @@ export async function openReader(root, privateDir, live = false) {
           result.browserMs = Math.round(performance.now() - start);
           source.srcObject?.getTracks().forEach((track) => track.stop());
           return result;
+        // A manifest rectangle stands for one the viewer drew. Without one the
+        // reader trims bars as the app does for a whole file or shared tab.
         }, { live, simulated: row.mode === 'simulated', at: live ? row.at ?? null : row.at || 0, v2, notes, fusion,
-          contentRect: row.contentRect || null });
+          contentRect: row.contentRect ? { ...row.contentRect, manual: true } : null });
         let timer;
         try {
           return await Promise.race([result, new Promise((_, reject) => {

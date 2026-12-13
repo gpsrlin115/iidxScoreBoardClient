@@ -21,7 +21,13 @@ if ((dir + '/').startsWith(process.cwd() + '/')) throw new Error('Keep the corpu
 const output = join(dir, (process.env.REPORT_NAME || version).replace(/[^\w.-]/g, '') + '.json');
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const cases = read(manifest);
-validateCases(cases);
+// Manifests whose videos must stay in their own split, such as the development
+// set while an evaluation manifest runs. Comma separated, relative to the manifest.
+const others = (process.env.OTHER_MANIFESTS || '').split(',').filter(Boolean).flatMap(file => read(resolve(dir, file)));
+if (process.env.SPLIT === 'evaluation' && !others.length && !cases.some(row => row.split === 'development')) {
+  throw new Error('Set OTHER_MANIFESTS to the development manifests');
+}
+validateCases(cases, others);
 const auto = version === 'v3';
 const endpoint = process.env.LOCAL_LAYOUT_API;
 if (auto && !/^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint)) throw new Error('Local v3 API required');

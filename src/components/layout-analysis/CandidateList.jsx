@@ -10,6 +10,8 @@ export default function CandidateList({ candidates, selected, onSelect, disabled
       {candidates.map((song) => {
         const charts = song.charts ? [...song.charts].sort((a, b) => order(a) - order(b)) : [song];
         const active = charts.some((chart) => candidateKey(selected) === candidateKey(chart));
+        // Editions with one title and artist share a card; name each chart's edition then.
+        const editions = new Set(charts.map((chart) => chart.songKey).filter(Boolean)).size > 1;
         return (
           <section key={song.charts ? song.songKey : candidateKey(song)}
             className={clsx('min-w-0 border bg-panel p-4', active ? 'border-accent' : 'border-line')}>
@@ -28,6 +30,7 @@ export default function CandidateList({ candidates, selected, onSelect, disabled
                       checked={checked} onChange={() => onSelect(chart)} disabled={disabled} />
                     <span className="sr-only">{song.title} </span>
                     <span>{chart.chartType} · ☆{chart.level}</span>
+                    {editions && <span className="text-[11px] text-muted">{chart.songKey}</span>}
                     {recommended && <span className="ml-auto text-[11px] text-accent">추천</span>}
                     {!song.charts && Number.isFinite(chart.score) && <span>· {Math.round(chart.score * 100)}%</span>}
                   </label>
