@@ -31,14 +31,18 @@ export const gameRectFromBars = ({ width, height, data }, sourceWidth, sourceHei
   return { x, y, width: w, height: h };
 };
 
-export const measureGameRect = (frame, width, height) => {
+// Bars are looked for inside `within` (the whole frame when absent); the
+// result is in frame coordinates.
+export const measureGameRect = (frame, width, height, within = null) => {
+  const area = within ?? { x: 0, y: 0, width, height };
   const sample = document.createElement('canvas');
-  const scale = Math.min(1, 384 / Math.max(width, height));
-  sample.width = Math.round(width * scale);
-  sample.height = Math.round(height * scale);
+  const scale = Math.min(1, 384 / Math.max(area.width, area.height));
+  sample.width = Math.round(area.width * scale);
+  sample.height = Math.round(area.height * scale);
   const context = sample.getContext('2d', { willReadFrequently: true });
-  context.drawImage(frame, 0, 0, sample.width, sample.height);
-  return gameRectFromBars(context.getImageData(0, 0, sample.width, sample.height), width, height);
+  context.drawImage(frame, area.x, area.y, area.width, area.height, 0, 0, sample.width, sample.height);
+  const rect = gameRectFromBars(context.getImageData(0, 0, sample.width, sample.height), area.width, area.height);
+  return rect && { ...rect, x: rect.x + area.x, y: rect.y + area.y };
 };
 
 export const stableGameCrops = frames => {
