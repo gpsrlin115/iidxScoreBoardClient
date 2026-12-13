@@ -1,15 +1,20 @@
+import { sourceOf } from './accuracyMetrics.mjs';
+
 // Never turn a development result or a simulated stream into release evidence.
-// Retain all repeat measurements for diagnostics, but count each source once
-// per input group (first predeclared measurement). A false confirmation on any
-// repeat is a veto even when the primary sample passed.
+// Retain all repeat measurements for diagnostics. In each input group a sample
+// is one chart of one video: its first predeclared point counts and later points
+// of that chart are repeats. Another song or difficulty in the same video is a
+// separate sample. Accuracy and difficulty coverage use the same samples. A
+// false confirmation on any repeat is a veto even when the primary sample passed.
 export function releaseCheck(cases, rows, version, regressions) {
   const reasons = new Set();
   const evaluation = cases.filter(row => row.split === 'evaluation');
   const known = rows.filter(row => row.split === 'evaluation' && ['file','youtube'].includes(row.mode));
   const veto = condition => reasons.add(condition);
   if (!evaluation.length || !known.length) return { ready: false, reasons: ['no-independent-evaluation'] };
-  const identity = row => row.sourceId || row.id;
+  const identity = sourceOf;
   const key = row => JSON.stringify([row.id, row.mode, row.at || 0]);
+  const chart = row => JSON.stringify([identity(row), row.answer.songKey, row.answer.difficulty]);
   const labels = new Map(evaluation.map(row => [key(row), row]));
   const records = new Map(known.map(row => [key(row), row]));
   if (!regressions) veto('missing-baseline');
@@ -26,15 +31,17 @@ export function releaseCheck(cases, rows, version, regressions) {
         const record = records.get(key(row));
         if (!record) { veto('missing-measurement'); continue; }
         const id = identity(row);
-        combinations.add(side + ':' + row.answer.difficulty);
-        if (!sample.has(id)) sample.set(id, record);
+        if (!sample.has(chart(row))) sample.set(chart(row), { row, record });
         if (row.answer.independent && row.answer.layout && !sources.has(id)) sources.set(id, { row, record });
       }
       const values = [...sample.values()];
+      for (const { row } of values) combinations.add(side + ':' + row.answer.difficulty);
       const group = mode + '-' + side;
       if (!values.length) { veto('missing-' + group); continue; }
       for (const [name, minimum] of Object.entries({ difficulty: 0.95, song3: 0.95, chart1: 0.9 })) {
-        if (values.filter(r => r.metrics[name] === true).length < minimum * values.length) veto(group + '-' + name);
+        if (values.filter(({ record }) => record.metrics[name] === true).length < minimum * values.length) {
+          veto(group + '-' + name);
+        }
       }
     }
   }
