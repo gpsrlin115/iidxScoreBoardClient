@@ -7,7 +7,7 @@ import { recognizeVideoBanner } from '../src/features/layoutAnalysis/ocrVideo.js
 
 const labels = { difficulties: ['HYPER'], levels: { best: { level: 11, frames: 3 } } };
 const read = (text, confidence = 92) => ({ text, confidence, isolated: true });
-const panel = (title, artist = 'Artist') => ({ title: [read(title)], artist: [read(artist)] });
+const panel = (title, artist = 'Artist') => ({ title: [read(title)], artist: [read(artist)], confirmed: true });
 
 test('short standalone titles need two distinct high quality row readings, including meaningful punctuation', () => {
   for (const name of ['A', 'V', '冥', 'AA', 'R5', '5.1.1.', '[E]']) {
@@ -51,7 +51,7 @@ test('discard clocks, scores, decorations, screen labels and unrelated source te
 
 test('bound all outgoing fields even with many alternatives and UTF-16 pairs', () => {
   const samples = Array.from({ length: 18 }, (_, i) => read(String(i).padStart(2, '0') + 'A'.repeat(252) + '🌟x'));
-  const item = { title: samples, artist: samples };
+  const item = { title: samples, artist: samples, confirmed: true };
   const result = buildOcrEvidence([item, item], labels);
   assert.equal(result.titles.length, 5);
   assert.equal(result.artists.length, 5);
@@ -119,4 +119,31 @@ test('text outside a detected game panel never enters the network payload', asyn
   assert.deepEqual(value.evidence, {
     titles: [], fragments: [], artists: [], difficulties: [], level: null, bannerLines: [],
   });
+});
+
+test('a badge-registered row keeps real names that contain screen words, digits or marks', () => {
+  const anchored = (title, artist = 'Artist') => ({ ...panel(title, artist), anchored: true });
+  const titles = ['Time to Air', 'FAKE TIME', 'Level One', 'Level 5', 'HYPER EUROBEAT(2DX style)', 'NO LIMIT',
+    'SCORE', '2 Player', 'DXY!', 'S!ck', '1116', '少年A', 'If', 'g.m.d.', '.59', '∀', 'Ｘ↑Ｘ↓', '■□模様'];
+  for (const title of titles) {
+    const frame = anchored(title);
+    assert.deepEqual(buildOcrEvidence([frame, frame], labels).titles.slice(0, 1), [title], title);
+    // The same reading without a badge registration keeps the strict screen-word filter.
+    if (/time|level|hyper|limit|score|player/i.test(title)) {
+      assert.deepEqual(buildOcrEvidence([panel(title), panel(title)], labels).titles, [], title);
+    }
+  }
+  for (const artist of ['Another Infinity', '290', '100-200-400']) {
+    const frame = anchored('Some Title', artist);
+    assert.deepEqual(buildOcrEvidence([frame, frame], labels).artists, [artist], artist);
+  }
+  // A whole screen label or a timer is still not a name, even in the song panel.
+  for (const label of ['TIME LMT 00:00', 'TIME LIMIT', 'Lv.12', 'ANOTHER 12', 'HYPER', 'PLAYER 01', 'SCORE 123',
+    'EXTRA STAGE', 'BPM 150', '01:23', 'www.invalid.example', 'ー', '|']) {
+    const frame = anchored(label, label);
+    const evidence = buildOcrEvidence([frame, frame], labels);
+    for (const field of ['titles', 'fragments', 'artists', 'bannerLines']) assert.deepEqual(evidence[field], [], label);
+  }
+  // One frame is still not enough for a short name.
+  assert.deepEqual(buildOcrEvidence([anchored('If'), anchored('Mel')], labels).titles, []);
 });
