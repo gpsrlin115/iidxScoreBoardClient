@@ -2,7 +2,7 @@ import { captureFrames } from './streamFrames.js';
 import { recordSharedTrack } from './recordedCapture.js';
 
 /** A file is decoded in the worker; a shared track sends its readable there. */
-export const startAnalysis = ({ source, geometry, width, height, durationMs, onProgress }) => {
+export const startAnalysis = ({ source, geometry, width, height, durationMs, onProgress, fusion = false }) => {
   const worker = new Worker(new URL('./detector.worker.js', import.meta.url), { type: 'module' });
   let settled = false;
   let rejectResult;
@@ -57,7 +57,7 @@ export const startAnalysis = ({ source, geometry, width, height, durationMs, onP
       }
     };
     worker.onerror = (event) => fail(new Error(event.message || '분석 워커가 멈췄습니다.'));
-    const init = { type: 'init', width, height, fps: 60, durationMs, geometry };
+    const init = { type: 'init', width, height, fps: 60, durationMs, geometry, ...(fusion && { fusion }) };
     try {
       if (source.kind === 'file') {
         worker.postMessage({ ...init, source });

@@ -1,4 +1,4 @@
-// node scripts/layout-analysis/accuracy.mjs /private/manifest.json v1|v2 [before.json]
+// node scripts/layout-analysis/accuracy.mjs /private/manifest.json v1|v2|v3 [before.json]
 // Set LAYOUT_SEARCH_CP to Gradle diagnosticClasspath. A file row uses the real
 // file path. 'simulated' replays a clip into captureStream, never a real share.
 import { spawn } from 'node:child_process';
@@ -10,16 +10,21 @@ import { openReader } from './accuracyBrowser.mjs';
 import { compare, measure, validateCases, summarize } from './accuracyMetrics.mjs';
 import { songSearchRequest } from '../../src/features/layoutAnalysis/songSearch.js';
 import { candidateScreenOcr } from '../../src/features/layoutAnalysis/candidates.js';
+import { checkedAutoResult, repeatedLaneProblem } from '../../src/features/layoutAnalysis/analysisQuality.js';
+import { extractionProblem } from '../../src/features/layoutAnalysis/observedNotes.js';
+import * as payload from '../../src/features/layoutAnalysis/payload.js';
 
 const [manifest, version, prior] = process.argv.slice(2);
-if (!manifest || !['v1','v2'].includes(version)) throw new Error('Expected manifest.json and v1 or v2');
+if (!manifest || !['v1','v2','v3'].includes(version)) throw new Error('Expected manifest.json and v1, v2 or v3');
 const dir = dirname(realpathSync(manifest));
 if ((dir + '/').startsWith(process.cwd() + '/')) throw new Error('Keep the corpus outside the checkout');
 const output = join(dir, (process.env.REPORT_NAME || version).replace(/[^\w.-]/g, '') + '.json');
 const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const cases = read(manifest);
 validateCases(cases);
-const auto = false;
+const auto = version === 'v3';
+const endpoint = process.env.LOCAL_LAYOUT_API;
+if (auto && !/^http:\/\/127\.0\.0\.1:\d+$/.test(endpoint)) throw new Error('Local v3 API required');
 const grouped = version !== 'v1';
 if (!process.env.LAYOUT_SEARCH_CP) throw new Error('Set LAYOUT_SEARCH_CP');
 const java = spawn('java', ['-cp', process.env.LAYOUT_SEARCH_CP, 'com.iidx.scoreboard.LayoutSearchDiagnostic',
@@ -45,7 +50,7 @@ try {
     let value = {}, found, match;
     let stage = 'ocr';
     try {
-      value = await reader.read(row, grouped);
+      value = await reader.read(row, grouped, auto, process.env.FUSION === '1');
       stage = 'search';
       const youtube = row.mode !== 'file' && !process.env.SCREEN_ONLY ? { title: row.videoTitle } : null;
       const request = grouped ? songSearchRequest({ youtube, ocr: value }) : {
@@ -56,6 +61,20 @@ try {
       timing.requests++;
       found = await search(request);
       timing.searchMs = Math.round(performance.now() - sent);
+      if (auto && value.observedNotes) {
+        stage = 'extraction';
+        if (repeatedLaneProblem(value.observedNotes) || extractionProblem(value.observedNotes)) throw new Error('Extraction refused');
+        const body = payload.buildAutoPayload({ observedNotes: value.observedNotes,
+          inputSource: row.mode === 'file' ? 'LOCAL_FILE' : 'YOUTUBE_TAB', videoId: row.mode === 'file' ? null : row.videoId, search: request });
+        stage = 'match';
+        timing.requests++;
+        const response = await fetch(endpoint + '/api/layout-analyses/v3/analyze', { method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(process.env.LOCAL_AUTH &&
+            { Authorization: 'Bearer ' + process.env.LOCAL_AUTH }) },
+          body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(15000) });
+        if (!response.ok) throw new Error('Match refused');
+        match = checkedAutoResult(await response.json(), value.observedNotes.geometry);
+      }
     } catch (error) {
       timing.error = stage;
       if (process.env.FAIL_FAST) throw error;

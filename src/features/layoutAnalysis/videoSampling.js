@@ -48,7 +48,7 @@ export const analysisStartSeconds = (video) => (
  * is what made both the area measurement and the title reading depend on the
  * viewer scrubbing to the right moment first.
  */
-export const sampleAcross = async (video, samples, take, { spacingMs = 320 } = {}) => {
+export const sampleAcross = async (video, samples, take, { spacingMs = 320, offset = 0 } = {}) => {
   const track = video.srcObject?.getVideoTracks?.()[0];
   if (track) {
     return sampleLiveFrames(track, samples, take, {
@@ -59,7 +59,7 @@ export const sampleAcross = async (video, samples, take, { spacingMs = 320 } = {
   const resume = { time: video.currentTime, paused: video.paused };
   try {
     for (let index = 0; index < samples; index += 1) {
-      if (times) await seekTo(video, times[index]);
+      if (times) await seekTo(video, times[index] + video.duration * offset);
       else await nextFrame(video, spacingMs);
       await take(index, video);
     }
