@@ -10,3 +10,5 @@ export const ENABLE_NOTE_RADAR = import.meta.env.VITE_ENABLE_NOTE_RADAR === '1';
 export const isRivalCollectionEnabled = (env = import.meta.env) => env?.VITE_ENABLE_RIVAL_COLLECTION === '1';
 
 export const ENABLE_RIVAL_COLLECTION = isRivalCollectionEnabled();
+
+export const ENABLE_LAYOUT_V2 = import.meta.env.VITE_ENABLE_LAYOUT_ANALYSIS_V2 === '1';
