@@ -75,8 +75,9 @@ export async function openReader(root, privateDir, live = false) {
             target.addEventListener('error', () => fail(new Error('decode')), { once: true });
           });
           // Follows the embed's own player messages. Content time only passes the
-          // target after any advert, so the capture starts on the game screen. Four
-          // seconds of play let the controls shown after a seek fade out again.
+          // target after any advert, so the capture starts on the game screen. The
+          // title bar shown after a load or seek can stay for about four seconds,
+          // so eight seconds of uninterrupted play pass before the capture.
           const playFrom = (iframe, requested) => new Promise((ok, fail) => {
             let state = -1, time = 0, duration = 0, target = requested, sentAt = 0, captions = true;
             const send = (message) => iframe.contentWindow?.postMessage(
@@ -108,7 +109,7 @@ export async function openReader(root, privateDir, live = false) {
                 captions = false;
                 send({ event: 'command', func: 'unloadModule', args: ['captions'] });
               }
-              if (state === 1 && time >= target + 4) { finish(); return; }
+              if (state === 1 && time >= target + 8) { finish(); return; }
               // Seek when short of the target, and ask again while not playing.
               const behind = time < target - 2;
               if ((behind || state !== 1) && performance.now() - sentAt > 3000) {
@@ -147,12 +148,13 @@ export async function openReader(root, privateDir, live = false) {
           }
           const start = performance.now();
           let geometry;
-          if (notes || (v2 && !simulated)) {
+          if (notes) {
             const { detectGeometryMultiFrame } = await import('/src/features/layoutAnalysis/geometryPipeline.js');
             geometry = await detectGeometryMultiFrame(video, { contentRect, advanced: notes }).catch(() => null);
           }
+          // As in the app, a measured playfield side never filters the badges.
           const reading = performance.now();
-          const value = await recognizeChartText(video, undefined, contentRect, { v2, side: geometry?.side })
+          const value = await recognizeChartText(video, undefined, contentRect, { v2, side: null })
             .catch(error => { if (!notes) throw error; return { ocrUnavailable: true }; });
           const result = { width: video.videoWidth, height: video.videoHeight, ...capture,
             ocrMs: Math.round(performance.now() - reading), ocrUnavailable: !!value.ocrUnavailable, heapBytes: performance.memory?.usedJSHeapSize,
