@@ -21,6 +21,10 @@ export function sourceForAnalysis(media, video) {
   return { source: { kind: 'file', file: media.fileRef.current, startSeconds }, durationMs: Math.min(30000, remaining * 1000) };
 }
 
+// Only a side the user picked may hide a badge. The measured playfield can call
+// a 2P field 1P, and in single play the active player's slot alone shows one.
+export const bannerSide = (geometry) => (geometry?.sideChosen === true ? geometry.side : null);
+
 export async function readBanner(media, current, progress, v2, auto = false) {
   const video = media.activeVideo();
   let geometry = media.geometry;
@@ -34,9 +38,8 @@ export async function readBanner(media, current, progress, v2, auto = false) {
     }
   }
   if (!current()) return {};
-  const side = geometry?.source === 'browser-auto-fallback' ? null : geometry?.side;
   try {
-    const ocr = await recognizeChartText(video, progress, media.contentRect, { v2, side });
+    const ocr = await recognizeChartText(video, progress, media.contentRect, { v2, side: bannerSide(geometry) });
     return { geometry, ocr };
   } catch (error) {
     // Independent rhythm search remains available without the OCR language files.

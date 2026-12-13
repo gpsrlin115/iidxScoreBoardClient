@@ -9,7 +9,7 @@ const GeometryFields = ({ geometry, size, onChange, disabled, allowSide = false 
       플레이 방향
       <select className="w-full border border-line-strong bg-night px-3 py-2 text-sm text-ink"
         disabled={disabled} value={geometry.side} onChange={({ target }) => onChange({
-          ...geometry, ...laneLayout(target.value), side: target.value, source: 'browser-manual', confidence: 1,
+          ...geometry, ...laneLayout(target.value), side: target.value, sideChosen: true, source: 'browser-manual', confidence: 1,
         })}>
         <option value="P1">1P · 왼쪽 스크래치</option>
         <option value="P2">2P · 오른쪽 스크래치</option>
