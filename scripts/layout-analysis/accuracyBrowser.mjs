@@ -146,13 +146,9 @@ export async function openReader(root, privateDir, live = false) {
             await video.play();
           }
           const start = performance.now();
-          let geometry;
-          if (v2 && !simulated) {
-            const { detectGeometryMultiFrame } = await import('/src/features/layoutAnalysis/geometryPipeline.js');
-            geometry = await detectGeometryMultiFrame(video, { contentRect }).catch(() => null);
-          }
+          // As in the app, a measured playfield side never filters the badges.
           const reading = performance.now();
-          const value = await recognizeChartText(video, undefined, contentRect, { v2, side: geometry?.side });
+          const value = await recognizeChartText(video, undefined, contentRect, { v2, side: null });
           const result = { width: video.videoWidth, height: video.videoHeight, ...capture,
             ocrMs: Math.round(performance.now() - reading), heapBytes: performance.memory?.usedJSHeapSize,
             titles: value.titles, artists: value.artists, difficulties: value.difficulties,
