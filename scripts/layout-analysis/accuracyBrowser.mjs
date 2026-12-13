@@ -25,14 +25,16 @@ const benchmarkPage = (href) => {
 // A live row plays a public YouTube video on the benchmark page and shares that
 // tab through the app's own capture code. --auto-accept-this-tab-capture answers
 // the browser's "share this tab" prompt; LIVE_CAPTURE=prompt leaves it to a person.
-// Live rows use a visible window: some videos never start in headless Chrome
-// (LIVE_HEADLESS=1 tries it anyway). Keep the pointer off that window meanwhile.
+// Live rows run headless by default. A visible window lets the real pointer
+// bring YouTube's title bar over the banner, which silently skews a reading;
+// a video that will not start headless fails explicitly instead. LIVE_HEADED=1
+// shows the window for such a video; keep the pointer off it meanwhile.
 export async function openReader(root, privateDir, live = false) {
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
   const prompt = process.env.LIVE_CAPTURE === 'prompt';
   const args = ['--enable-precise-memory-info', ...live ? ['--autoplay-policy=no-user-gesture-required',
     ...prompt ? [] : ['--auto-accept-this-tab-capture']] : []];
-  const browser = await chromium.launch({ headless: !live || (!prompt && process.env.LIVE_HEADLESS === '1'),
+  const browser = await chromium.launch({ headless: !live || (!prompt && process.env.LIVE_HEADED !== '1'),
     channel: process.env.CHROME_CHANNEL || 'chrome', args });
   const server = await createServer({ root, configFile: false, envFile: false, publicDir: false,
     server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error',
