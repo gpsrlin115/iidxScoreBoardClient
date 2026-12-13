@@ -64,7 +64,14 @@ test('three distinct supporting frames are required and playfield side selects t
   assert.equal(locateDifficulty(five, '1P').color, 'ANOTHER');
   assert.equal(locateDifficulty(five, 'P2').color, 'HYPER');
   assert.equal(locateDifficulty(five, null).ambiguous, true);
-  assert.equal(locateDifficulty([[left], [left], [left], [right], []], null).color, 'ANOTHER');
+  // With the side unknown, a badge in both slots leaves the active player unknown,
+  // whichever was seen more often: the other one may be hidden or compressed away.
+  assert.deepEqual(locateDifficulty([[left], [left], [left], [right], []], null),
+    { boxes: [], color: null, ambiguous: true });
+  const mostlyRight = [[left, right], [left, right], [right], [right], [right]];
+  assert.deepEqual(locateDifficulty(mostlyRight, null), { boxes: [], color: null, ambiguous: true });
+  assert.equal(locateDifficulty(mostlyRight, '2P').color, 'HYPER');
+  assert.equal(locateDifficulty([[left], [left], [left], [], []], null).color, 'ANOTHER');
   assert.equal(locateDifficulty([[left], [left], [left], [], []], '2P').ambiguous, true);
   assert.equal(locateDifficulty([[left, left, left], [left], [], [], []], '1P').color, null);
   const moved = { ...left, left: left.left + left.width };

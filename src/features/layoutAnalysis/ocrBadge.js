@@ -141,15 +141,18 @@ const sameSlot = (a, b) => a.side === b.side && Math.abs(a.left - b.left) < a.wi
   && Math.abs(a.top - b.top) < a.height * 0.35 && Math.abs(a.width - b.width) < a.width * 0.22;
 
 // One vote per frame. Do not mix players or select a player on colour alone
-// when both slots are occupied and the playfield side is unknown.
+// when both slots are occupied and the playfield side is unknown. That holds
+// however often each slot was seen: the active player's badge can be hidden or
+// compressed away in most frames while the other player's stays readable.
 export const locateDifficulty = (frames, side) => {
   const requested = sideName(side);
+  const sides = new Set(frames.flat().map(box => box.side));
+  if (!requested && sides.size > 1) return { boxes: [], color: null, ambiguous: true };
   const perFrame = frames.map(list => list.filter(box => !requested || box.side === requested));
   const stable = perFrame.flat().map(anchor => perFrame.map(list => list.find(box => sameSlot(anchor, box)) || null))
     .filter(group => group.filter(Boolean).length >= 3);
   const group = stable[0];
   if (!group) {
-    const sides = new Set(frames.flat().map(box => box.side));
     const ambiguous = sides.size > 1 || (requested && sides.size === 1 && !sides.has(requested));
     return { boxes: [], color: null, ambiguous: !!ambiguous };
   }
