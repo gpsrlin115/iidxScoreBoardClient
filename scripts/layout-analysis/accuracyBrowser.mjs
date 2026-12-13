@@ -57,7 +57,7 @@ export async function openReader(root, privateDir, live = false) {
   });
   return {
     close: () => Promise.all([browser.close(), server.close()]),
-    async read(row, v2) {
+    async read(row, v2, notes, fusion) {
       const page = await context.newPage();
       try {
         const live = row.mode === 'youtube';
@@ -66,7 +66,7 @@ export async function openReader(root, privateDir, live = false) {
         // A pointer resting on the embed keeps YouTube's title bar and controls over the banner.
         if (live) await page.mouse.move(1350, 850);
         if (!live) await page.setInputFiles('input', resolve(privateDir, row.file));
-        const result = page.evaluate(async ({ simulated, live, at, v2, contentRect }) => {
+        const result = page.evaluate(async ({ simulated, live, at, v2, notes, fusion, contentRect }) => {
           const source = document.querySelector('video');
           const file = document.querySelector('input').files[0];
           let video = source;
@@ -147,21 +147,43 @@ export async function openReader(root, privateDir, live = false) {
             await video.play();
           }
           const start = performance.now();
+          let geometry;
+          if (notes) {
+            const { detectGeometryMultiFrame } = await import('/src/features/layoutAnalysis/geometryPipeline.js');
+            geometry = await detectGeometryMultiFrame(video, { contentRect, advanced: notes }).catch(() => null);
+          }
           // As in the app, a measured playfield side never filters the badges.
           const reading = performance.now();
-          const value = await recognizeChartText(video, undefined, contentRect, { v2, side: null });
+          const value = await recognizeChartText(video, undefined, contentRect, { v2, side: null })
+            .catch(error => { if (!notes) throw error; return { ocrUnavailable: true }; });
           const result = { width: video.videoWidth, height: video.videoHeight, ...capture,
-            ocrMs: Math.round(performance.now() - reading), heapBytes: performance.memory?.usedJSHeapSize,
+            ocrMs: Math.round(performance.now() - reading), ocrUnavailable: !!value.ocrUnavailable, heapBytes: performance.memory?.usedJSHeapSize,
             titles: value.titles, artists: value.artists, difficulties: value.difficulties,
             evidence: value.evidence, difficultyConflict: value.difficultyConflict,
             level: value.levels?.best?.level, colorDifficulty: value.colorDifficulty,
             textDifficulty: value.textDifficulty, difficultyEvidence: value.difficultyEvidence };
+          if (notes) {
+            try {
+              if (!geometry) throw new Error('geometry');
+              result.geometrySide = geometry.side;
+              result.failure = 'notes';
+              const { startAnalysis } = await import('/src/features/layoutAnalysis/analysisRun.js');
+              const track = video.srcObject?.getVideoTracks()[0];
+              const { analysisStartSeconds } = await import('/src/features/layoutAnalysis/videoSampling.js');
+              const startSeconds = analysisStartSeconds(source);
+              const durationMs = live ? 30000 : Math.min(30000, (source.duration - startSeconds) * 1000);
+              result.observedNotes = await startAnalysis({ source: simulated || live ? { kind:'stream', track }
+                : { kind:'file', file, startSeconds }, geometry, width: video.videoWidth,
+                height: video.videoHeight, durationMs, fusion }).result;
+              result.failure = null;
+            } catch { result.failure ||= 'geometry'; }
+          }
           result.browserMs = Math.round(performance.now() - start);
           source.srcObject?.getTracks().forEach((track) => track.stop());
           return result;
         // A manifest rectangle stands for one the viewer drew. Without one the
         // reader trims bars as the app does for a whole file or shared tab.
-        }, { live, simulated: row.mode === 'simulated', at: live ? row.at ?? null : row.at || 0, v2,
+        }, { live, simulated: row.mode === 'simulated', at: live ? row.at ?? null : row.at || 0, v2, notes, fusion,
           contentRect: row.contentRect ? { ...row.contentRect, manual: true } : null });
         let timer;
         try {

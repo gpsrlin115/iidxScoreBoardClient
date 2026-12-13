@@ -52,6 +52,8 @@ jobs:
         env:
           VITE_ENABLE_LAYOUT_ANALYSIS: ${{ vars.VITE_ENABLE_LAYOUT_ANALYSIS || '0' }}
           VITE_ENABLE_LAYOUT_ANALYSIS_V2: ${{ vars.VITE_ENABLE_LAYOUT_ANALYSIS_V2 || '0' }}
+          VITE_ENABLE_LAYOUT_ANALYSIS_V3: ${{ vars.VITE_ENABLE_LAYOUT_ANALYSIS_V3 || '0' }}
+          VITE_ENABLE_LAYOUT_BAND_FUSION: ${{ vars.VITE_ENABLE_LAYOUT_BAND_FUSION || '0' }}
           VITE_ENABLE_NOTE_RADAR: ${{ vars.VITE_ENABLE_NOTE_RADAR || '0' }}
           VITE_NOTE_RADAR_MOCK: '0'
           # Server rival collection stays hidden until the edge block is lifted (approval 4).

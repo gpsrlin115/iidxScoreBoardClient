@@ -12,3 +12,5 @@ export const isRivalCollectionEnabled = (env = import.meta.env) => env?.VITE_ENA
 export const ENABLE_RIVAL_COLLECTION = isRivalCollectionEnabled();
 
 export const ENABLE_LAYOUT_V2 = import.meta.env.VITE_ENABLE_LAYOUT_ANALYSIS_V2 === '1';
+export const ENABLE_LAYOUT_V3 = import.meta.env.VITE_ENABLE_LAYOUT_ANALYSIS_V3 === '1';
+export const ENABLE_BAND_FUSION = ENABLE_LAYOUT_V3 && import.meta.env.VITE_ENABLE_LAYOUT_BAND_FUSION === '1';

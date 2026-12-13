@@ -6,6 +6,13 @@
  * bare result code, so every reason is resolved before the status is consulted.
  */
 const REASONS = {
+  SIDE_CONFLICT: { tone: 'retryable', message: '플레이필드와 노트에서 판별한 1P·2P 방향이 다릅니다. 영역과 스크래치 위치를 확인하세요.' },
+  SONG_AMBIGUOUS: { tone: 'provisional', message: '여러 곡이 비슷하게 맞습니다. 곡을 골라 같은 노트로 다시 대조하세요.' },
+  INDEX_UNAVAILABLE: { tone: 'retryable', message: '검색용 채보가 준비되지 않았습니다. 곡과 난이도를 직접 선택하세요.' },
+  COMPUTE_TIMEOUT: { tone: 'retryable', message: '비교 시간이 초과됐습니다. 채보를 골라 다시 대조하세요.' },
+  INSUFFICIENT_EVIDENCE: { tone: 'provisional', message: '근거가 부족합니다. 분석 영역과 채보를 확인하세요.' },
+  SEGMENT_DISAGREEMENT: { tone: 'retryable', message: '구간별 배치가 다르게 나왔습니다. 다른 구간에서 다시 분석하세요.' },
+  LAYOUT_AMBIGUOUS: { tone: 'provisional', message: '배치 후보가 비슷합니다. 다른 구간의 노트가 더 필요합니다.' },
   DIFFICULTY_MISMATCH: {
     tone: 'retryable',
     message: '같은 곡의 다른 난이도가 더 잘 맞습니다. 제안된 채보로 다시 대조하세요.',
