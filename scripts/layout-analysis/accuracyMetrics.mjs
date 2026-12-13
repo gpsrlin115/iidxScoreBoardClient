@@ -36,7 +36,7 @@ export function measure(row, ocr, search, match, timing) {
     : metrics.chart1 === false ? 'difficulty-ranking' : metrics.falseSuggestion ? 'negative'
       : timing.auto && !automatic ? match?.reason || 'hold' : metrics.autoCorrect === false ? 'match' : null);
   return { id, mode, at, split, side, skin: row.skin, machine: row.machine, fps: row.fps,
-    width: ocr.width, height: ocr.height, failed, metrics, timing: { ...timing,
+    width: ocr.width, height: ocr.height, captureFps: ocr.captureFps, liveAt: ocr.liveAt, failed, metrics, timing: { ...timing,
       heapBytes: ocr.heapBytes, ocrMs: ocr.ocrMs, browserMs: ocr.browserMs } };
 }
 
