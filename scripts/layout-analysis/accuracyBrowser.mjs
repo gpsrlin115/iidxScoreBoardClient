@@ -27,13 +27,13 @@ export async function openReader(root, privateDir, interactive = false) {
   });
   return {
     close: () => Promise.all([browser.close(), server.close()]),
-    async read(row) {
+    async read(row, v2) {
       const page = await context.newPage();
       try {
         await page.goto(url + 'benchmark.html');
         const live = row.mode === 'youtube';
         if (!live) await page.setInputFiles('input', resolve(privateDir, row.file));
-        const result = page.evaluate(async ({ simulated, live, at, contentRect }) => {
+        const result = page.evaluate(async ({ simulated, live, at, v2, contentRect }) => {
           const source = document.querySelector('video');
           const file = document.querySelector('input').files[0];
           let video = source;
@@ -76,14 +76,22 @@ export async function openReader(root, privateDir, interactive = false) {
             await video.play();
           }
           const start = performance.now();
-          const value = await recognizeChartText(video, undefined, contentRect);
+          let geometry;
+          if (v2 && !simulated) {
+            const { detectGeometryMultiFrame } = await import('/src/features/layoutAnalysis/geometryPipeline.js');
+            geometry = await detectGeometryMultiFrame(video, { contentRect }).catch(() => null);
+          }
+          const reading = performance.now();
+          const value = await recognizeChartText(video, undefined, contentRect, { v2, side: geometry?.side });
           const result = { width: video.videoWidth, height: video.videoHeight,
-            ocrMs: Math.round(performance.now() - start), heapBytes: performance.memory?.usedJSHeapSize,
+            ocrMs: Math.round(performance.now() - reading), heapBytes: performance.memory?.usedJSHeapSize,
             titles: value.titles, artists: value.artists, difficulties: value.difficulties,
-            level: value.levels?.best?.level };
+            evidence: value.evidence, difficultyConflict: value.difficultyConflict,
+            level: value.levels?.best?.level, colorDifficulty: value.colorDifficulty,
+            textDifficulty: value.textDifficulty, difficultyEvidence: value.difficultyEvidence };
           result.browserMs = Math.round(performance.now() - start);
           return result;
-        }, { live, simulated: row.mode === 'simulated', at: row.at || 0,
+        }, { live, simulated: row.mode === 'simulated', at: row.at || 0, v2,
           contentRect: row.contentRect || null });
         let timer;
         try {

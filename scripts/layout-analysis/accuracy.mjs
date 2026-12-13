@@ -1,4 +1,4 @@
-// node scripts/layout-analysis/accuracy.mjs /private/manifest.json v1 [before.json]
+// node scripts/layout-analysis/accuracy.mjs /private/manifest.json v1|v2 [before.json]
 // Set LAYOUT_SEARCH_CP to Gradle diagnosticClasspath. A file row uses the real
 // file path. 'simulated' replays a clip into captureStream, never a real share.
 import { spawn } from 'node:child_process';
@@ -8,10 +8,11 @@ import { readFileSync, writeFileSync, realpathSync } from 'node:fs';
 import { releaseCheck } from './accuracyGate.mjs';
 import { openReader } from './accuracyBrowser.mjs';
 import { compare, measure, validateCases, summarize } from './accuracyMetrics.mjs';
+import { songSearchRequest } from '../../src/features/layoutAnalysis/songSearch.js';
 import { candidateScreenOcr } from '../../src/features/layoutAnalysis/candidates.js';
 
 const [manifest, version, prior] = process.argv.slice(2);
-if (!manifest || version !== 'v1') throw new Error('Expected manifest.json and v1');
+if (!manifest || !['v1','v2'].includes(version)) throw new Error('Expected manifest.json and v1 or v2');
 const dir = dirname(realpathSync(manifest));
 if ((dir + '/').startsWith(process.cwd() + '/')) throw new Error('Keep the corpus outside the checkout');
 const output = join(dir, (process.env.REPORT_NAME || version).replace(/[^\w.-]/g, '') + '.json');
@@ -19,7 +20,7 @@ const read = file => JSON.parse(readFileSync(file, 'utf8'));
 const cases = read(manifest);
 validateCases(cases);
 const auto = false;
-const grouped = false;
+const grouped = version !== 'v1';
 if (!process.env.LAYOUT_SEARCH_CP) throw new Error('Set LAYOUT_SEARCH_CP');
 const java = spawn('java', ['-cp', process.env.LAYOUT_SEARCH_CP, 'com.iidx.scoreboard.LayoutSearchDiagnostic',
   join(dir, 'catalog.json'), ...grouped ? [] : ['--v1']], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -44,10 +45,10 @@ try {
     let value = {}, found, match;
     let stage = 'ocr';
     try {
-      value = await reader.read(row);
+      value = await reader.read(row, grouped);
       stage = 'search';
       const youtube = row.mode !== 'file' && !process.env.SCREEN_ONLY ? { title: row.videoTitle } : null;
-      const request = {
+      const request = grouped ? songSearchRequest({ youtube, ocr: value }) : {
         query: youtube?.title || value.titles?.[0] || '', videoTitle: youtube?.title,
         screenOcr: candidateScreenOcr(value),
       };

@@ -1,10 +1,13 @@
 import { useCallback, useRef, useState } from 'react';
+import { ENABLE_LAYOUT_V2 } from '../config/features';
+import { songSearchRequest } from '../features/layoutAnalysis/songSearch';
+import { readBanner } from '../features/layoutAnalysis/prepareAnalysis';
+import CandidateList from '../components/layout-analysis/CandidateList';
 import clsx from 'clsx';
 import { layoutAnalysisApi } from '../api/layoutAnalysis';
 import { GEOMETRY_SOURCE_LABEL } from '../features/layoutAnalysis/detector';
 import { detectGeometryMultiFrame } from '../features/layoutAnalysis/geometryPipeline';
 import { analysisStartSeconds } from '../features/layoutAnalysis/videoSampling';
-import { recognizeChartText } from '../features/layoutAnalysis/ocr';
 import { candidateKey, chartIdentity, SUPPORTED_DIFFICULTIES } from '../features/layoutAnalysis/candidates';
 import { describeMatch, selectionAfterRematch } from '../features/layoutAnalysis/matchResult';
 import { resetAnalysisArtifacts } from '../features/layoutAnalysis/sessionReset';
@@ -34,6 +37,7 @@ const LayoutAnalysis = () => {
   const { candidates, selected, setCandidates, setSelected, findCandidates: searchCandidates } = useCandidateSearch({ setStatus });
   const [progress, setProgress] = useState(0);
   const [running, setRunning] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [result, setResult] = useState(null);
@@ -59,10 +63,33 @@ const LayoutAnalysis = () => {
     setRunning(false);
   }, []);
 
-  const media = useAnalysisMedia({ stopRun, resetAnalysis, setStatus, setSearch });
+  const media = useAnalysisMedia({ stopRun, resetAnalysis, setStatus,
+    setSearch: ENABLE_LAYOUT_V2 ? (title) => { if (!title) setSearch(''); } : setSearch });
   const { mode, youtube, captureReady, size, geometry, setGeometry, activeVideo,
     stopTab, fileRef, streamRef, mediaReady } = media;
-  const busy = running || recognizing || detecting || media.connecting;
+  const busy = running || recognizing || detecting || searching || media.connecting;
+  const request = (value) => songSearchRequest({
+    youtube: mode === 'youtube' ? youtube : null, query: search, difficulty: manualDifficulty, ocr: value,
+  });
+
+  const updateGeometry = (value) => {
+    // Without version 2 a measured or edited area leaves the banner reading,
+    // the candidates and the last result as they were.
+    if (!ENABLE_LAYOUT_V2) {
+      setGeometry(value);
+      return;
+    }
+    // The difficulty badge is read from the player's own slot.
+    if (value.side !== geometry?.side) {
+      setOcr({ titles: [], artists: [], difficulties: [] });
+      setCandidates([]);
+      setSelected(null);
+      setStatus('플레이 방향을 변경했습니다. 곡 정보와 난이도를 다시 확인하세요.');
+    }
+    setGeometry(value);
+    setKeptNotes(null);
+    setResult(null);
+  };
 
   const findGeometry = async () => {
     if (!mediaReady) return;
@@ -74,7 +101,7 @@ const LayoutAnalysis = () => {
       const measured = await detectGeometryMultiFrame(activeVideo(), { contentRect: media.contentRect,
         onProgress: (ratio) => current() && setProgress(Math.round(ratio * 100)) });
       if (!current()) return;
-      setGeometry(measured);
+      updateGeometry(measured);
       setStatus('판정선과 노트가 보이는 구간까지 실측했습니다. 좌표를 확인하세요.');
     } catch (error) {
       if (current()) { setStatus(errorMessage(error)); setActionNotice(`영역 실측: ${errorMessage(error)}`); }
@@ -93,13 +120,20 @@ const LayoutAnalysis = () => {
     setProgress(0);
     setStatus('곡 제목과 난이도 표시를 브라우저에서 인식하는 중입니다…');
     try {
-      const value = await recognizeChartText(video, (valueProgress) => current() && setProgress(valueProgress * 100), media.contentRect);
+      const { ocr: value } = await readBanner(media, current, (ratio) => current() && setProgress(ratio * 100), ENABLE_LAYOUT_V2);
       if (!current()) return;
       setOcr(value);
-      if (!search.trim() && value.titles[0]) setSearch(value.titles[0]);
+      if (ENABLE_LAYOUT_V2) {
+        // Song candidates are searched from this reading, never from the box.
+        setCandidates([]);
+        setSelected(null);
+      } else if (!search.trim() && value.titles[0]) setSearch(value.titles[0]);
       const artist = value.artists?.at(-1);
       setStatus(describeOcr(value));
-      if (!value.titles.length && !artist) setActionNotice('곡·난이도 OCR: 제목을 확인하지 못했습니다. 아래 OCR 원문을 확인하세요.');
+      if (value.difficultyConflict) setActionNotice('난이도 표시가 서로 다릅니다. 난이도를 직접 선택하세요.');
+      else if (!value.titles.length && !artist) setActionNotice(ENABLE_LAYOUT_V2
+        ? '제목을 확인하지 못했습니다. 후보를 찾거나 곡명을 직접 입력하세요.'
+        : '곡·난이도 OCR: 제목을 확인하지 못했습니다. 아래 OCR 원문을 확인하세요.');
     } catch (error) {
       if (current()) { setStatus(errorMessage(error)); setActionNotice(`곡·난이도 OCR: ${errorMessage(error)}`); }
     } finally {
@@ -108,10 +142,15 @@ const LayoutAnalysis = () => {
     }
   };
 
-  const findCandidates = () => searchCandidates({
-    videoId: mode === 'youtube' ? youtube?.videoId : null, query: search, titles: ocr.titles,
-    difficulties: ocr.difficulties, artists: ocr.artists, difficulty: manualDifficulty || null,
-  });
+  const findCandidates = async () => {
+    setSearching(true);
+    try {
+      await searchCandidates(ENABLE_LAYOUT_V2 ? request(ocr) : {
+        videoId: mode === 'youtube' ? youtube?.videoId : null, query: search, titles: ocr.titles,
+        difficulties: ocr.difficulties, artists: ocr.artists, difficulty: manualDifficulty || null,
+      }, ENABLE_LAYOUT_V2, media.sessionGuard());
+    } finally { setSearching(false); }
+  };
 
   const analyze = async () => {
     const video = activeVideo();
@@ -230,7 +269,7 @@ const LayoutAnalysis = () => {
         <div>
           <p className="font-mono text-[9px] uppercase tracking-[.22em] text-accent">video stays in your browser</p>
           <h1 className="mt-1 text-2xl font-medium text-ink">IIDX 랜덤 배치 분석</h1>
-          <p className="mt-2 text-sm text-muted">영상 프레임은 업로드하지 않고 시간·레인 이벤트만 서버에서 정규 채보와 비교합니다.</p>
+          <p className="mt-2 text-sm text-muted">영상은 브라우저에서 처리합니다. 곡 검색에는 곡 정보 영역의 글자를, 배치 대조에는 노트 시각과 레인 정보를 사용합니다.</p>
         </div>
 
         <MediaSourcePanel media={media} busy={busy} />
@@ -238,8 +277,8 @@ const LayoutAnalysis = () => {
         <div className="flex flex-wrap items-center gap-2 border border-line bg-panel p-4">
           <button className={buttonClass} type="button" onClick={findGeometry} disabled={!mediaReady || busy}>영역 실측</button>
           <button className={buttonClass} type="button" onClick={runOcr} disabled={!mediaReady || busy}>곡·난이도 OCR</button>
-          <input className={clsx(fieldClass, 'min-w-[220px] flex-1')} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="곡명 직접 검색" disabled={running} />
-          <select className={fieldClass} value={manualDifficulty} onChange={(event) => setManualDifficulty(event.target.value)} disabled={running} aria-label="난이도 직접 선택">
+          <input className={clsx(fieldClass, 'min-w-[220px] flex-1')} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="곡명 직접 검색" disabled={busy} />
+          <select className={fieldClass} value={manualDifficulty} onChange={(event) => setManualDifficulty(event.target.value)} disabled={busy} aria-label="난이도 직접 선택">
             <option value="">난이도 자동</option>
             {SUPPORTED_DIFFICULTIES.map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
@@ -247,16 +286,9 @@ const LayoutAnalysis = () => {
         </div>
 
         {actionNotice && <p role="alert" className="border-l-2 border-danger px-3 text-xs text-danger">{actionNotice}</p>}
-        {mode === 'youtube' && ocr.raw?.length > 0 && <details className="border border-line p-3 text-xs text-text2"><summary>OCR 원문 보기</summary><pre className="mt-2 whitespace-pre-wrap break-all">{ocr.raw.join('\n---\n').slice(0, 2000)}</pre></details>}
+        {!ENABLE_LAYOUT_V2 && mode === 'youtube' && ocr.raw?.length > 0 && <details className="border border-line p-3 text-xs text-text2"><summary>OCR 원문 보기</summary><pre className="mt-2 whitespace-pre-wrap break-all">{ocr.raw.join('\n---\n').slice(0, 2000)}</pre></details>}
 
-        {candidates.length > 0 && <div className="grid gap-2 md:grid-cols-3">{candidates.map((candidate) => (
-          <label key={candidateKey(candidate)} className={clsx('cursor-pointer border bg-panel p-4', candidateKey(selected) === candidateKey(candidate) ? 'border-accent' : 'border-line')}>
-            <input type="radio" name="layout-analysis-candidate" className="mr-2 accent-accent" checked={candidateKey(selected) === candidateKey(candidate)} onChange={() => setSelected(candidate)} />
-            <strong className="text-sm text-ink">{candidate.title}</strong>
-            <span className="mt-2 block font-mono text-[10px] text-muted">{candidate.chartType} · ☆{candidate.level} · {Math.round(candidate.score * 100)}%</span>
-            <span className="mt-1 block truncate text-[10px] text-faint">{[candidate.artist, candidate.version].filter(Boolean).join(' · ')}</span>
-          </label>
-        ))}</div>}
+        <CandidateList candidates={candidates} selected={selected} onSelect={setSelected} disabled={busy} />
 
         <div className="flex items-center gap-3 border border-line bg-panel p-4">
           <AnalysisStatus status={status} progress={progress} />
@@ -267,7 +299,7 @@ const LayoutAnalysis = () => {
           result={result}
           canRematch={Boolean(keptNotes)}
           onRematch={rematchSuggested}
-          busy={running}
+          busy={busy}
           observedNotes={keptNotes}
           videoId={mode === 'youtube' ? youtube?.videoId ?? null : null}
         />
@@ -279,7 +311,7 @@ const LayoutAnalysis = () => {
         {geometry && <p className={clsx('mb-3 font-mono text-[10px]', geometry.source === 'browser-auto-fallback' ? 'text-danger' : 'text-accent')}>
           {GEOMETRY_SOURCE_LABEL[geometry.source] || geometry.source}
         </p>}
-        <GeometryFields geometry={geometry} size={size} onChange={setGeometry} disabled={busy} />
+        <GeometryFields geometry={geometry} size={size} allowSide={ENABLE_LAYOUT_V2} onChange={updateGeometry} disabled={busy} />
         <div className="mt-4 border-l-2 border-accent bg-night p-3 text-[11px] leading-relaxed text-muted">서버 요청에는 영상·Blob·이미지가 포함되지 않습니다. YouTube 공유 트랙은 완료·취소·화면 전환 시 정지됩니다.</div>
       </aside>
     </div>
