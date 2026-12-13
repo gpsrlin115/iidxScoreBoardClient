@@ -54,26 +54,35 @@ const sampleBanner = (frame, region, video) => {
   return { canvas, score: informationScore(context, canvas.width, canvas.height) };
 };
 
+// One sampled frame, as the app and the accuracy runner both read it. Black
+// bars inside an automatic region (a whole file, a whole shared tab or a
+// detected player) are trimmed. A region the viewer drew is read as drawn.
+export const sampleBannerFrame = (frame, video, contentRect, options = {}) => {
+  const { videoWidth: width, videoHeight: height } = video;
+  const sampled = sampleBanner(frame, ocrRegion(width, height, contentRect), video);
+  if (options.v2 === true && contentRect?.manual !== true) {
+    const rect = measureGameRect(frame, width, height, contentRect);
+    if (rect) {
+      sampled.rect = rect;
+      sampled.measured = sampleBanner(frame, ocrRegion(width, height, rect), video);
+    }
+  }
+  return sampled;
+};
+
 export const recognizeChartText = async (video, onProgress = () => {}, contentRect = null, options = {}) => {
   if (!video.videoWidth || !video.videoHeight) throw new Error('영상 프레임을 아직 읽을 수 없습니다.');
   if (!video.srcObject && (video.videoWidth < 1280 || video.videoHeight < 720)) {
     throw new Error('OCR에는 최소 720p 영상 프레임이 필요합니다.');
   }
-  const region = ocrRegion(video.videoWidth, video.videoHeight, contentRect);
+  // Fails before any sampling if the chosen region is outside the frame.
+  ocrRegion(video.videoWidth, video.videoHeight, contentRect);
   const sampledFrames = [];
   // Stepped through the recording rather than read off whatever frame is on
   // screen. The banner is not on the first frame — a recording opens on a
   // splash screen — and finding it was left to the viewer scrubbing for it.
   await sampleAcross(video, 5, (index, frame) => {
-    const sampled = sampleBanner(frame, region, video);
-    if (options.v2 === true && !contentRect) {
-      const rect = measureGameRect(frame, video.videoWidth, video.videoHeight);
-      if (rect) {
-        sampled.rect = rect;
-        sampled.measured = sampleBanner(frame, ocrRegion(video.videoWidth, video.videoHeight, rect), video);
-      }
-    }
-    sampledFrames.push(sampled);
+    sampledFrames.push(sampleBannerFrame(frame, video, contentRect, options));
     onProgress(sampledFrames.length / 10);
   });
   const frames = options.v2 === true ? stableGameCrops(sampledFrames) : sampledFrames;
