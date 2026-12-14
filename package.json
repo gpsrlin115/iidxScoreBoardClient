@@ -33,7 +33,7 @@
     "html-to-image": "^1.11.13",
     "i18next": "^27.2.11",
     "i18next-browser-languagedetector": "^8.3.1",
-    "mediabunny": "1.66.5",
+    "mediabunny": "1.66.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-hot-toast": "^2.6.1",
