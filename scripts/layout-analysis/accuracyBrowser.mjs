@@ -57,7 +57,7 @@ export async function openReader(root, privateDir, live = false) {
   });
   return {
     close: () => Promise.all([browser.close(), server.close()]),
-    async read(row) {
+    async read(row, v2) {
       const page = await context.newPage();
       try {
         const live = row.mode === 'youtube';
@@ -66,7 +66,7 @@ export async function openReader(root, privateDir, live = false) {
         // A pointer resting on the embed keeps YouTube's title bar and controls over the banner.
         if (live) await page.mouse.move(1350, 850);
         if (!live) await page.setInputFiles('input', resolve(privateDir, row.file));
-        const result = page.evaluate(async ({ simulated, live, at, contentRect }) => {
+        const result = page.evaluate(async ({ simulated, live, at, v2, contentRect }) => {
           const source = document.querySelector('video');
           const file = document.querySelector('input').files[0];
           let video = source;
@@ -147,16 +147,22 @@ export async function openReader(root, privateDir, live = false) {
             await video.play();
           }
           const start = performance.now();
-          const value = await recognizeChartText(video, undefined, contentRect);
+          // As in the app, a measured playfield side never filters the badges.
+          const reading = performance.now();
+          const value = await recognizeChartText(video, undefined, contentRect, { v2, side: null });
           const result = { width: video.videoWidth, height: video.videoHeight, ...capture,
-            ocrMs: Math.round(performance.now() - start), heapBytes: performance.memory?.usedJSHeapSize,
+            ocrMs: Math.round(performance.now() - reading), heapBytes: performance.memory?.usedJSHeapSize,
             titles: value.titles, artists: value.artists, difficulties: value.difficulties,
-            level: value.levels?.best?.level };
+            evidence: value.evidence, difficultyConflict: value.difficultyConflict,
+            level: value.levels?.best?.level, colorDifficulty: value.colorDifficulty,
+            textDifficulty: value.textDifficulty, difficultyEvidence: value.difficultyEvidence };
           result.browserMs = Math.round(performance.now() - start);
           source.srcObject?.getTracks().forEach((track) => track.stop());
           return result;
-        }, { live, simulated: row.mode === 'simulated', at: live ? row.at ?? null : row.at || 0,
-          contentRect: row.contentRect || null });
+        // A manifest rectangle stands for one the viewer drew. Without one the
+        // reader trims bars as the app does for a whole file or shared tab.
+        }, { live, simulated: row.mode === 'simulated', at: live ? row.at ?? null : row.at || 0, v2,
+          contentRect: row.contentRect ? { ...row.contentRect, manual: true } : null });
         let timer;
         try {
           return await Promise.race([result, new Promise((_, reject) => {
