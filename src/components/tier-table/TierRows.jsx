@@ -1,10 +1,60 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import StackedBar from '../common/StackedBar';
 import SongTile from './SongTile';
 import TierSongChip from './TierSongChip';
 import { buildClearStack, isClearTypeCleared } from '../../utils/clearTypes';
 import { flareSky } from '../background/starfieldBus';
 import { measureTierSongLabels } from '../../utils/tierSongLayout';
+
+// Some legacy entries have neither a chart id nor a difficulty. Include the
+// row and position to distinguish repeats without putting scores in history.
+const songKey = (tier, song, index) => JSON.stringify([
+  song.level, song.playStyle, tier, index, song.chartId, song.title, song.difficulty,
+]);
+
+const InteractiveTierRows = (props) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const readyLocation = useRef(location);
+
+  // Consume each entry once until the router commits the next one. This also
+  // keeps the handlers stable for the hundreds of unchanged song buttons.
+  useLayoutEffect(() => {
+    readyLocation.current = location;
+  }, [location]);
+
+  const openDialog = useCallback((key) => {
+    const current = readyLocation.current;
+    if (!current) return;
+    readyLocation.current = null;
+    const { pathname, search, hash, state } = current;
+    navigate({ pathname, search, hash }, {
+      state: { ...state, tierSong: key },
+      replace: Boolean(state?.tierSong),
+      preventScrollReset: true,
+    });
+  }, [navigate]);
+
+  const closeDialog = useCallback(() => {
+    if (!readyLocation.current?.state?.tierSong) return;
+    readyLocation.current = null;
+    navigate(-1);
+  }, [navigate]);
+
+  return (
+    <TierGrid
+      {...props}
+      selectedKey={location.state?.tierSong}
+      onOpen={openDialog}
+      onClose={closeDialog}
+    />
+  );
+};
+
+const TierRows = (props) => (
+  props.readOnly ? <TierGrid {...props} /> : <InteractiveTierRows {...props} />
+);
 
 /**
  * One row per tier: a sticky left-hand label/stats column next to the
@@ -14,7 +64,7 @@ import { measureTierSongLabels } from '../../utils/tierSongLayout';
  * column settles directly under the sticky top bar. Changing TopBar's
  * height without updating this offset reopens a gap or overlap here.
  */
-const TierRows = ({ tiers, dense, readOnly = false, exportImage = false }) => {
+const TierGrid = ({ tiers, dense, readOnly, exportImage = false, selectedKey, onOpen, onClose }) => {
   const tableRef = useRef(null);
 
   useEffect(() => {
@@ -80,22 +130,22 @@ const TierRows = ({ tiers, dense, readOnly = false, exportImage = false }) => {
             </div>
 
             <div className="flex flex-wrap content-start" style={{ gap: dense ? 2 : 4 }}>
-              {songs.map((song, index) => (
-                readOnly ? (
-                  <TierSongChip
-                    key={`${song.title}-${song.difficulty ?? index}`}
-                    song={song}
-                    dense={dense}
-                    exportImage={exportImage}
-                  />
+              {songs.map((song, index) => {
+                const key = songKey(tier, song, index);
+                return readOnly ? (
+                  <TierSongChip key={key} song={song} dense={dense} exportImage={exportImage} />
                 ) : (
                   <SongTile
-                    key={`${song.title}-${song.difficulty ?? index}`}
+                    key={key}
                     song={song}
                     dense={dense}
+                    songKey={key}
+                    isDialogOpen={selectedKey === key}
+                    onOpen={onOpen}
+                    onClose={onClose}
                   />
-                )
-              ))}
+                );
+              })}
             </div>
           </div>
         );
