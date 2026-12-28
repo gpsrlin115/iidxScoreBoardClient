@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { toBlob } from 'html-to-image';
 import toast from 'react-hot-toast';
 import { useScopeStore } from '../store/scopeStore';
@@ -17,6 +18,8 @@ import { getTierImageFontCss } from '../utils/tierImageFont';
 import { measureTierSongLabels } from '../utils/tierSongLayout';
 
 const TierTable = () => {
+  const location = useLocation();
+  const song = location.state?.tierSong;
   const level = useScopeStore((state) => state.level);
   const playStyle = useScopeStore((state) => state.playStyle);
   const username = useAuthStore((state) => state.user?.username ?? 'user');
@@ -24,6 +27,22 @@ const TierTable = () => {
     useTierStore();
   const exportRef = useRef(null);
   const [capture, setCapture] = useState(null);
+
+  // A history entry can outlive its table. Restore both filters together,
+  // even when the rows have unmounted while a different level is loading.
+  useLayoutEffect(() => {
+    if (!song || ![10, 11, 12].includes(song.level) || !['SP', 'DP'].includes(song.playStyle)) return;
+    const previous = useScopeStore.getState();
+    if (previous.level === song.level && previous.playStyle === song.playStyle) return;
+
+    useScopeStore.setState({ level: song.level, playStyle: song.playStyle });
+    return () => {
+      const current = useScopeStore.getState();
+      if (current.level === song.level && current.playStyle === song.playStyle) {
+        useScopeStore.setState({ level: previous.level, playStyle: previous.playStyle });
+      }
+    };
+  }, [song]);
 
   useEffect(() => {
     fetchTierData(level, playStyle);
@@ -108,6 +127,7 @@ const TierTable = () => {
             조밀
           </Tag>
           <TierShareActions
+            visit={location}
             level={level}
             playStyle={playStyle}
             mode={viewMode}

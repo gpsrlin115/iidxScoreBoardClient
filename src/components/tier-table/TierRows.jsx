@@ -24,13 +24,13 @@ const InteractiveTierRows = (props) => {
     readyLocation.current = location;
   }, [location]);
 
-  const openDialog = useCallback((key) => {
+  const openDialog = useCallback((key, { level, playStyle }) => {
     const current = readyLocation.current;
     if (!current) return;
     readyLocation.current = null;
     const { pathname, search, hash, state } = current;
     navigate({ pathname, search, hash }, {
-      state: { ...state, tierSong: key },
+      state: { ...state, tierSong: { key, level, playStyle } },
       replace: Boolean(state?.tierSong),
       preventScrollReset: true,
     });
@@ -45,7 +45,7 @@ const InteractiveTierRows = (props) => {
   return (
     <TierGrid
       {...props}
-      selectedKey={location.state?.tierSong}
+      selectedKey={location.state?.tierSong?.key}
       onOpen={openDialog}
       onClose={closeDialog}
     />
@@ -66,6 +66,14 @@ const TierRows = (props) => (
  */
 const TierGrid = ({ tiers, dense, readOnly, exportImage = false, selectedKey, onOpen, onClose }) => {
   const tableRef = useRef(null);
+
+  // Forward may have replaced the entire table or dismissed a share dialog.
+  // Give the focus trap the restored tile as its return target before it mounts.
+  useLayoutEffect(() => {
+    if (selectedKey) {
+      tableRef.current?.querySelector('button[aria-expanded="true"]')?.focus({ preventScroll: true });
+    }
+  }, [selectedKey]);
 
   useEffect(() => {
     const table = tableRef.current;

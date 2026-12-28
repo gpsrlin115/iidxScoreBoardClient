@@ -6,11 +6,13 @@ import { buildTierShareUrl } from '../../utils/tierShare';
 
 const actionClass = 'disabled:cursor-not-allowed disabled:opacity-45';
 
-const TierShareActions = ({ level, playStyle, mode, disabled, downloading, onDownload }) => {
+const TierShareActions = ({ visit, level, playStyle, mode, disabled, downloading, onDownload }) => {
   const [status, setStatus] = useState(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // A new visit gets a new location object, even when Back reuses its key.
+  // Late clipboard failures belong to the visit that started the copy.
+  const [settingsVisit, setSettingsVisit] = useState(null);
   const [pending, setPending] = useState(false);
-  const [manualCopyUrl, setManualCopyUrl] = useState('');
+  const [manualCopy, setManualCopy] = useState(null);
 
   const shareUrl = (shareId) => buildTierShareUrl(window.location.origin, shareId, {
     level,
@@ -31,7 +33,7 @@ const TierShareActions = ({ level, playStyle, mode, disabled, downloading, onDow
       await navigator.clipboard.writeText(url);
       toast.success('공유 링크를 복사했습니다.');
     } catch {
-      setManualCopyUrl(url);
+      setManualCopy({ visit, url });
     }
   };
 
@@ -53,14 +55,14 @@ const TierShareActions = ({ level, playStyle, mode, disabled, downloading, onDow
   };
 
   const openSettings = async () => {
-    setSettingsOpen(true);
+    setSettingsVisit(visit);
     if (status || pending) return;
     setPending(true);
     try {
       setStatus(await tierShareApi.getStatus());
     } catch {
       toast.error('공유 설정을 불러오지 못했습니다.');
-      setSettingsOpen(false);
+      setSettingsVisit(null);
     } finally {
       setPending(false);
     }
@@ -111,7 +113,7 @@ const TierShareActions = ({ level, playStyle, mode, disabled, downloading, onDow
         </Tag>
       </div>
 
-      {settingsOpen && (
+      {settingsVisit === visit && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-night/80 p-4 backdrop-blur-sm">
           <section
             role="dialog"
@@ -126,7 +128,7 @@ const TierShareActions = ({ level, playStyle, mode, disabled, downloading, onDow
                   링크는 현재 선택한 레벨·플레이스타일·표시 모드로 열립니다.
                 </p>
               </div>
-              <button type="button" className="text-muted hover:text-ink" onClick={() => setSettingsOpen(false)}>
+              <button type="button" className="text-muted hover:text-ink" onClick={() => setSettingsVisit(null)}>
                 닫기
               </button>
             </div>
@@ -165,7 +167,7 @@ const TierShareActions = ({ level, playStyle, mode, disabled, downloading, onDow
         </div>
       )}
 
-      {manualCopyUrl && (
+      {manualCopy && manualCopy.visit === visit && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-night/85 p-4 backdrop-blur-sm">
           <section
             role="dialog"
@@ -177,12 +179,12 @@ const TierShareActions = ({ level, playStyle, mode, disabled, downloading, onDow
             <input
               autoFocus
               readOnly
-              value={manualCopyUrl}
+              value={manualCopy.url}
               onFocus={(event) => event.currentTarget.select()}
               className="mt-4 w-full border border-line bg-night px-3 py-2 font-mono text-xs text-ink outline-none focus:border-accent"
             />
             <div className="mt-4 flex justify-end">
-              <Tag onClick={() => setManualCopyUrl('')}>닫기</Tag>
+              <Tag onClick={() => setManualCopy(null)}>닫기</Tag>
             </div>
           </section>
         </div>
