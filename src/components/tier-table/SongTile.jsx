@@ -32,7 +32,7 @@ const SongTile = ({ song, dense = false, songKey, isDialogOpen = false, onOpen, 
         aria-haspopup="dialog"
         aria-expanded={isDialogOpen}
         aria-controls={isDialogOpen ? dialogId : undefined}
-        onClick={() => onOpen(songKey)}
+        onClick={() => onOpen(songKey, song)}
       />
 
       {/*
