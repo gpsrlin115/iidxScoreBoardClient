@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { memo, useId } from 'react';
 import { getDifficultyDisplay } from '../../utils/difficulty';
 import SongScoreDialog from './SongScoreDialog';
 import TierSongChip from './TierSongChip';
@@ -11,8 +11,7 @@ import TierSongChip from './TierSongChip';
  * chip stays a real <button> that opens SongScoreDialog on click, with full
  * aria wiring (aria-haspopup/aria-expanded/aria-controls) preserved.
  */
-const SongTile = ({ song, dense = false }) => {
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
+const SongTile = ({ song, dense = false, songKey, isDialogOpen = false, onOpen, onClose }) => {
   const dialogId = useId();
   const songTitle = song.title;
   const difficulty = getDifficultyDisplay(song.difficulty);
@@ -22,11 +21,6 @@ const SongTile = ({ song, dense = false }) => {
   const difficultyLabel = difficulty.isMissing
     ? undefined
     : ['BEGINNER', 'NORMAL'].includes(difficulty.key) ? difficulty.fullLabel : difficulty.label;
-
-  // Focus returns to this button on its own: useFocusTrap inside the dialog
-  // restores whatever was focused when it mounted. Restoring here too would
-  // fight that and only work for this one trigger.
-  const closeDialog = () => setIsDialogOpen(false);
 
   return (
     <>
@@ -38,7 +32,7 @@ const SongTile = ({ song, dense = false }) => {
         aria-haspopup="dialog"
         aria-expanded={isDialogOpen}
         aria-controls={isDialogOpen ? dialogId : undefined}
-        onClick={() => setIsDialogOpen(true)}
+        onClick={() => onOpen(songKey, song)}
       />
 
       {/*
@@ -52,11 +46,11 @@ const SongTile = ({ song, dense = false }) => {
           id={dialogId}
           song={song}
           difficultyLabel={difficultyLabel}
-          onClose={closeDialog}
+          onClose={onClose}
         />
       )}
     </>
   );
 };
 
-export default SongTile;
+export default memo(SongTile);
