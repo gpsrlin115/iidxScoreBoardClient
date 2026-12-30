@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { toBlob } from 'html-to-image';
 import toast from 'react-hot-toast';
 import { useScopeStore } from '../store/scopeStore';
@@ -13,8 +14,12 @@ import ErrorView from '../components/common/ErrorView';
 import Tag from '../components/common/Tag';
 import { isClearTypeCleared } from '../utils/clearTypes';
 import { buildTierImageFilename } from '../utils/tierShare';
+import { getTierImageFontCss } from '../utils/tierImageFont';
+import { measureTierSongLabels } from '../utils/tierSongLayout';
 
 const TierTable = () => {
+  const location = useLocation();
+  const song = location.state?.tierSong;
   const level = useScopeStore((state) => state.level);
   const playStyle = useScopeStore((state) => state.playStyle);
   const username = useAuthStore((state) => state.user?.username ?? 'user');
@@ -23,28 +28,46 @@ const TierTable = () => {
   const exportRef = useRef(null);
   const [capture, setCapture] = useState(null);
 
+  // A history entry can outlive its table. Restore both filters together,
+  // even when the rows have unmounted while a different level is loading.
+  useLayoutEffect(() => {
+    if (!song || ![10, 11, 12].includes(song.level) || !['SP', 'DP'].includes(song.playStyle)) return;
+    const previous = useScopeStore.getState();
+    if (previous.level === song.level && previous.playStyle === song.playStyle) return;
+
+    useScopeStore.setState({ level: song.level, playStyle: song.playStyle });
+    return () => {
+      const current = useScopeStore.getState();
+      if (current.level === song.level && current.playStyle === song.playStyle) {
+        useScopeStore.setState({ level: previous.level, playStyle: previous.playStyle });
+      }
+    };
+  }, [song]);
+
   useEffect(() => {
     fetchTierData(level, playStyle);
   }, [level, playStyle, fetchTierData]);
 
   useEffect(() => {
-    if (!capture || !exportRef.current) return undefined;
-    let cancelled = false;
+    const node = exportRef.current;
+    if (!capture || !node) return undefined;
+    const controller = new AbortController();
 
     const runCapture = async () => {
       try {
-        await document.fonts?.ready;
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        if (cancelled || !exportRef.current) return;
+        const fontEmbedCSS = await getTierImageFontCss(node, controller.signal);
+        if (controller.signal.aborted) return;
 
-        const node = exportRef.current;
+        if (fontEmbedCSS === null) node.setAttribute('data-tier-export-system-fonts', '');
+        measureTierSongLabels(node.querySelector('[data-tier-rows]'), true);
         const blob = await toBlob(node, {
           backgroundColor: '#050813',
           pixelRatio: 1,
-          skipFonts: true,
+          ...(fontEmbedCSS === null ? { skipFonts: true } : { fontEmbedCSS }),
           width: node.scrollWidth,
           height: node.scrollHeight,
         });
+        if (controller.signal.aborted) return;
         if (!blob) throw new Error('PNG blob was empty');
 
         const objectUrl = URL.createObjectURL(blob);
@@ -57,17 +80,16 @@ const TierTable = () => {
         window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
         toast.success('서열표 PNG를 저장했습니다.');
       } catch (error) {
+        if (controller.signal.aborted) return;
         console.error('Failed to export tier table PNG', error);
         toast.error('서열표 PNG를 만들지 못했습니다.');
       } finally {
-        if (!cancelled) setCapture(null);
+        if (!controller.signal.aborted) setCapture(null);
       }
     };
 
     runCapture();
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [capture]);
 
   const totalSongs = enrichedTierData.reduce((acc, tierObj) => acc + tierObj.songs.length, 0);
@@ -105,6 +127,7 @@ const TierTable = () => {
             조밀
           </Tag>
           <TierShareActions
+            visit={location}
             level={level}
             playStyle={playStyle}
             mode={viewMode}
