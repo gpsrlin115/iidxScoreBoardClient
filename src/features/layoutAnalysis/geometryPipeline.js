@@ -1,3 +1,4 @@
+import { readableArea, sameField } from './analysisQuality.js';
 import { medianStack, sobelXAbs, toGray } from './imageOps.js';
 import { redRowOccupancy, repeatedRedRowOccupancy } from './judgementLine.js';
 import { rankJudgementRows } from './judgementGeometry.js';
@@ -30,7 +31,7 @@ const drawTo = (video, width, height, contentRect) => {
  * one to three pixels tall, and area-averaging it into a smaller frame thins it
  * until no threshold separates it from the red judgement text.
  */
-const sampleFrames = async (video, onProgress, contentRect) => {
+const sampleFrames = async (video, onProgress, contentRect, offset = 0) => {
   const width = contentRect?.width ?? video.videoWidth;
   const height = contentRect?.height ?? video.videoHeight;
   const scale = Math.min(1, SEARCH_WIDTH / width);
@@ -47,7 +48,7 @@ const sampleFrames = async (video, onProgress, contentRect) => {
     full.push(drawTo(frame, width, height, contentRect));
     grays.push(toGray(drawTo(frame, searchWidth, searchHeight, contentRect)));
     onProgress((index + 1) / SAMPLES);
-  });
+  }, { offset });
   return { full, grays, scale, searchWidth, searchHeight, width, height };
 };
 
@@ -134,7 +135,7 @@ const evaluateVisibleWindow = (lanes, extent, roi, judgementRow, {
  * normal capture but at 382, 388 or 404 in arena modes, and the analysis band
  * is positioned from it. A fixed fraction reads the wrong rows there.
  */
-export const detectGeometryMultiFrame = async (video, { onProgress = () => {}, contentRect = null } = {}) => {
+export const detectGeometryMultiFrame = async (video, { onProgress = () => {}, contentRect = null, advanced = false } = {}) => {
   const width = contentRect?.width ?? video.videoWidth;
   const height = contentRect?.height ?? video.videoHeight;
   if (!width || !height) throw new Error('영상 프레임을 아직 읽을 수 없습니다.');
@@ -144,15 +145,39 @@ export const detectGeometryMultiFrame = async (video, { onProgress = () => {}, c
     throw new Error('공유 중인 화면을 재생한 뒤 다시 누르세요. 멈춘 화면으로는 측정할 수 없습니다.');
   }
 
-  const frames = await sampleFrames(video, onProgress, contentRect);
-  return detectGeometryFromFrames(frames, {
-    frameWidth: video.videoWidth, frameHeight: video.videoHeight, contentRect,
-  });
+  const options = { frameWidth: video.videoWidth, frameHeight: video.videoHeight, contentRect, advanced };
+  if (!advanced) return detectGeometryFromFrames(await sampleFrames(video, onProgress, contentRect), options);
+  let lastError;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const frames = await sampleFrames(video, fraction => onProgress((fraction + attempt) / 2),
+      contentRect, attempt * 0.05);
+    try {
+      const measured = stableMeasurement(frames, options);
+      onProgress(1);
+      return measured;
+    } catch (error) { lastError = error; }
+  }
+  throw lastError;
 };
+
+export function stableMeasurement(frames, options) {
+  const complete = detectGeometryFromFrames(frames, options);
+  // Require support in both halves. A different sampling phase on retry can
+  // move the stack away from a flash or a transition in a seekable video.
+  const middle = Math.floor(frames.full.length / 2);
+  for (const [start, end] of [[0, middle + 1], [middle, frames.full.length]]) {
+    const subset = { ...frames, full: frames.full.slice(start, end), grays: frames.grays.slice(start, end) };
+    const measured = detectGeometryFromFrames(subset, options);
+    if (!sameField(complete, measured)) {
+      throw new Error('영상 구간마다 플레이필드가 다릅니다. 다른 구간을 선택하거나 좌표를 직접 보정하세요.');
+    }
+  }
+  return complete;
+}
 
 /** The same measurements for files, shared frames and offline regression tests. */
 export const detectGeometryFromFrames = (frames, {
-  frameWidth = frames.width, frameHeight = frames.height, contentRect = null,
+  frameWidth = frames.width, frameHeight = frames.height, contentRect = null, advanced = false,
 } = {}) => {
   const { grays, searchWidth, searchHeight } = frames;
   const median = medianStack(grays, searchWidth * searchHeight);
@@ -176,6 +201,10 @@ export const detectGeometryFromFrames = (frames, {
         const measured = evaluateCandidate(lanes, extent, context);
         if (measured.geometry) {
           const geometry = measured.geometry;
+          if (advanced && !readableArea(geometry, frames.width, frames.height)) {
+            failures.add('visible');
+            continue;
+          }
           // A narrow GREAT-text fragment can fit a grid and red edge. Prefer a
           // candidate exposing enough lane length to actually read notes.
           const readableSpan = (geometry.visibleBottomY - geometry.visibleTopY) / geometry.width;
