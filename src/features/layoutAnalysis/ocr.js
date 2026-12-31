@@ -1,5 +1,7 @@
 import { extractChartText } from './ocrText.js';
 import { recoverBannerRows } from './ocrRowRecovery.js';
+import { measureGameRect, stableGameCrops } from './ocrGameRegion.js';
+import { recognizeVideoBanner } from './ocrVideo.js';
 import { sampleAcross } from './videoSampling.js';
 
 export const ocrCrop = (width, height) => ({
@@ -43,25 +45,47 @@ const informationScore = (context, width, height) => {
   return contrast + (visible / Math.max(1, count)) * 30 - (mean < 8 ? 80 : 0);
 };
 
-export const recognizeChartText = async (video, onProgress = () => {}, contentRect = null) => {
+const sampleBanner = (frame, region, video) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.min(1200, region.width * (video.srcObject ? 2 : 1));
+  canvas.height = Math.round(region.height * (canvas.width / region.width));
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(frame, region.x, region.y, region.width, region.height, 0, 0, canvas.width, canvas.height);
+  return { canvas, score: informationScore(context, canvas.width, canvas.height) };
+};
+
+// One sampled frame, as the app and the accuracy runner both read it. Black
+// bars inside an automatic region (a whole file, a whole shared tab or a
+// detected player) are trimmed. A region the viewer drew is read as drawn.
+export const sampleBannerFrame = (frame, video, contentRect, options = {}) => {
+  const { videoWidth: width, videoHeight: height } = video;
+  const sampled = sampleBanner(frame, ocrRegion(width, height, contentRect), video);
+  if (options.v2 === true && contentRect?.manual !== true) {
+    const rect = measureGameRect(frame, width, height, contentRect);
+    if (rect) {
+      sampled.rect = rect;
+      sampled.measured = sampleBanner(frame, ocrRegion(width, height, rect), video);
+    }
+  }
+  return sampled;
+};
+
+export const recognizeChartText = async (video, onProgress = () => {}, contentRect = null, options = {}) => {
   if (!video.videoWidth || !video.videoHeight) throw new Error('영상 프레임을 아직 읽을 수 없습니다.');
   if (!video.srcObject && (video.videoWidth < 1280 || video.videoHeight < 720)) {
     throw new Error('OCR에는 최소 720p 영상 프레임이 필요합니다.');
   }
-  const region = ocrRegion(video.videoWidth, video.videoHeight, contentRect);
-  const frames = [];
+  // Fails before any sampling if the chosen region is outside the frame.
+  ocrRegion(video.videoWidth, video.videoHeight, contentRect);
+  const sampledFrames = [];
   // Stepped through the recording rather than read off whatever frame is on
   // screen. The banner is not on the first frame — a recording opens on a
   // splash screen — and finding it was left to the viewer scrubbing for it.
   await sampleAcross(video, 5, (index, frame) => {
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.min(1200, region.width * (video.srcObject ? 2 : 1));
-    canvas.height = Math.round(region.height * (canvas.width / region.width));
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    context.drawImage(frame, region.x, region.y, region.width, region.height, 0, 0, canvas.width, canvas.height);
-    frames.push({ canvas, score: informationScore(context, canvas.width, canvas.height) });
-    onProgress(frames.length / 10);
+    sampledFrames.push(sampleBannerFrame(frame, video, contentRect, options));
+    onProgress(sampledFrames.length / 10);
   });
+  const frames = options.v2 === true ? stableGameCrops(sampledFrames) : sampledFrames;
   frames.sort((left, right) => right.score - left.score);
   let worker;
   try {
@@ -78,6 +102,7 @@ export const recognizeChartText = async (video, onProgress = () => {}, contentRe
   const sharedFrames = [];
   const selected = frames.slice(0, 3);
   try {
+    if (options.v2 === true) return await recognizeVideoBanner(worker, frames, options.side);
     for (const frame of selected) {
       // Line structure and per-word confidence are what separate the title from
       // the rest of the banner, so the recogniser is asked for both. Collapsing

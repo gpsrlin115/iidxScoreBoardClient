@@ -1,3 +1,4 @@
+import { cleanSongSearch } from '../features/layoutAnalysis/songSearch.js';
 import apiClient from './client';
 import { buildLayoutMatchPayload } from '../features/layoutAnalysis/payload.js';
 import { candidateQueryParams, candidateScreenOcr } from '../features/layoutAnalysis/candidates.js';
@@ -27,6 +28,11 @@ export const layoutAnalysisApi = {
       throw new Error('배열 분석 요청은 1MB 이하여야 합니다.');
     }
     const response = await apiClient.post('/layout-analyses/match', payload);
+    return response.data;
+  },
+
+  async findSongs(request) {
+    const response = await apiClient.post('/layout-analyses/v2/candidates', cleanSongSearch(request));
     return response.data;
   },
 };

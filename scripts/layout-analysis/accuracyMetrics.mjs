@@ -12,7 +12,10 @@ export function measure(row, ocr, search, match, timing) {
   const key = difficulty && songKey ? songKey + ':SP:' + difficulty : null;
   const flat = search?.candidates || [];
   const groups = search?.songs;
-  const songKeys = groups?.map(song => song.songKey) ?? [...new Set(flat.map(c => c.songKey))];
+  // A song card can hold several editions of one song; any of them names the song.
+  const editions = groups?.map(song => new Set([song.songKey, ...(song.charts || []).map(c => c.songKey)]))
+    ?? [...new Set(flat.map(c => c.songKey))].map(key => new Set([key]));
+  const songKeys = editions.map(keys => (songKey && keys.has(songKey) ? songKey : [...keys][0]));
   // A tied recommendation is a miss. Listing all four difficulty buttons is not a Top-3 hit.
   const charts = groups?.map(song => song.recommendedTextageChartKey) ?? flat.map(c => c.textageChartKey);
   const layouts = match?.candidates?.map(c => c.playedLaneSources) || [];

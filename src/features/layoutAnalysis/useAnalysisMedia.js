@@ -244,7 +244,8 @@ export const useAnalysisMedia = ({ stopRun, resetAnalysis, setStatus, setSearch 
     }
     generation.current += 1;
     resetAnalysis();
-    setContentRect(rect);
+    // Read as drawn: the banner reader trims bars only from an automatic region.
+    setContentRect({ x: rect.x, y: rect.y, width: rect.width, height: rect.height, manual: true });
     setGeometry(defaultGeometry(size.width, size.height));
     setConnectionMessage('게임 영상 영역을 직접 지정했습니다.');
     setStatus('게임 영상 영역을 지정했습니다. 노트가 내려오는 장면에서 영역 실측과 OCR을 실행하세요.');
