@@ -1,5 +1,6 @@
 export const ENABLE_LAYOUT_ANALYSIS = import.meta.env.VITE_ENABLE_LAYOUT_ANALYSIS === '1';
 export const ENABLE_NOTE_RADAR = import.meta.env.VITE_ENABLE_NOTE_RADAR === '1';
+export const ENABLE_NOTE_RADAR_GROWTH = ENABLE_NOTE_RADAR && import.meta.env.VITE_ENABLE_NOTE_RADAR_GROWTH === '1';
 
 /**
  * Server rival collection (IIDX code link + SP·DP collection) is built in but stays

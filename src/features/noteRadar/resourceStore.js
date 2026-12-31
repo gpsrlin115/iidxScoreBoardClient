@@ -9,6 +9,8 @@ const initialState = (owner, revision = 0) => ({
 export function createNoteRadarStore(api, owner = null) {
   let state = initialState(owner);
   let disposed = false;
+  let summaryOnly = false;
+  let deferred = false;
   const listeners = new Set();
   const guard = createRequestGuard();
   const details = new Map();
@@ -69,19 +71,31 @@ export function createNoteRadarStore(api, owner = null) {
       return false;
     }
   };
+  // File-based recommendations only need the official import. Load the other
+  // panels once when the user opens a page that actually displays them.
+  const setSummaryOnly = (value) => {
+    summaryOnly = value;
+    if (value || !deferred || state.loading || state.error || !state.owner || disposed) return;
+    deferred = false;
+    void reloadGoals();
+    void loadPreviews();
+  };
   const reload = async () => {
     if (!state.owner) return false;
     const token = guard.begin('summary');
     invalidateRecommendations();
     update({ loading: true, error: '' });
-    const goalsTask = reloadGoals();
+    const goalsTask = summaryOnly ? null : reloadGoals();
     try {
       const summary = await api.getSummary(token.signal);
       if (!guard.isCurrent(token)) return false;
       invalidateRecommendations();
       update({ summary, loading: false, error: '' });
-      void loadPreviews();
-      await goalsTask;
+      deferred = summaryOnly;
+      if (!summaryOnly) {
+        void loadPreviews();
+        await (goalsTask ?? reloadGoals());
+      }
       return true;
     } catch (error) {
       if (guard.isCurrent(token)) update({ loading: false, error: errorMessage(error) });
@@ -91,18 +105,20 @@ export function createNoteRadarStore(api, owner = null) {
   const refreshScores = async () => {
     if (!state.owner) return;
     invalidateRecommendations();
-    await Promise.allSettled([loadPreviews(), reloadGoals()]);
+    deferred = summaryOnly;
+    if (!deferred) await Promise.allSettled([loadPreviews(), reloadGoals()]);
   };
   const setIdentity = (identity) => {
     if (identity === state.owner) return;
     guard.invalidateAll();
+    deferred = false;
     details.clear();
     update(initialState(identity, state.revision + 1));
   };
   return {
     getSnapshot: () => state,
     subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
-    reload, reloadGoals, retryPreview, rememberRecommendations, getChartDetail, refreshScores, setIdentity,
+    reload, reloadGoals, retryPreview, rememberRecommendations, getChartDetail, refreshScores, setIdentity, setSummaryOnly,
     dispose: () => { disposed = true; guard.invalidateAll(); details.clear(); listeners.clear(); },
   };
 }

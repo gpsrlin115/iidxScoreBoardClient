@@ -6,11 +6,12 @@ import { noteRadarApi } from './api';
 import { NoteRadarContext } from './context';
 import { createNoteRadarStore } from './resourceStore';
 
-function RadarSession({ identity, children }) {
+function RadarSession({ identity, summaryOnly, children }) {
   const scoreRevision = useScoreRefreshStore((state) => state.revision);
   const previousScoreRevision = useRef(scoreRevision);
   const [store] = useState(() => createNoteRadarStore(noteRadarApi, identity));
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  useEffect(() => { store.setSummaryOnly(summaryOnly); }, [store, summaryOnly]);
   useEffect(() => {
     store.setIdentity(identity);
     void store.reload();
@@ -34,7 +35,7 @@ function RadarSession({ identity, children }) {
   return <NoteRadarContext.Provider value={value}>{children ?? <Outlet />}</NoteRadarContext.Provider>;
 }
 
-export default function NoteRadarProvider({ children }) {
+export default function NoteRadarProvider({ children, summaryOnly = false }) {
   const identity = useAuthStore((state) => state.user?.id ?? state.user?.username ?? state.user?.email ?? null);
-  return <RadarSession key={identity ?? 'signed-out'} identity={identity}>{children}</RadarSession>;
+  return <RadarSession key={identity ?? 'signed-out'} identity={identity} summaryOnly={summaryOnly}>{children}</RadarSession>;
 }
