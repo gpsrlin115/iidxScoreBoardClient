@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { CHARTS, CATEGORIES, SCENARIOS, IIDX_ID, IMPORTED_AT, USER, initialGoals,
   summaryData, recommendationData, officialPayload, simulateData } from './note-radar-mock-data.mjs';
 import { BOUNDS, missingOfficial, withinTwoDecimals } from './note-radar-mock-ladder.mjs';
+import { growthReply } from './note-radar-mock-growth.mjs';
 import { parseGoalTitle, titleRecommendationData } from './note-radar-mock-title.mjs';
 import { NOTE_RADAR_MOCK_HEADER, NOTE_RADAR_MOCK_IDENTITY, NOTE_RADAR_MOCK_PORT } from './note-radar-mock-contract.mjs';
 
@@ -55,14 +56,15 @@ export function createNoteRadarMockServer({ scenario = 'normal', delayMs = 1400 
       if (url.pathname === '/__mock/identity' && req.method === 'GET') {
         return json(res, 200, NOTE_RADAR_MOCK_IDENTITY);
       }
+      const growth = req.method === 'POST' && url.pathname === '/api/note-radar/growth';
       const parts = [];
       let length = 0;
       for await (const part of req) {
         length += part.length;
-        if (length > 65536) return invalid(res, '요청이 너무 큽니다.');
+        if (length > (growth ? 9 * 1024 * 1024 : 65536)) return invalid(res, '요청이 너무 큽니다.');
         parts.push(part);
       }
-      const raw = Buffer.concat(parts).toString('utf8');
+      const raw = growth ? '' : Buffer.concat(parts).toString('utf8');
       let input;
       if (raw.trim()) {
         try { input = JSON.parse(raw); } catch { return invalid(res, 'JSON 형식을 확인해 주세요.'); }
@@ -78,7 +80,7 @@ export function createNoteRadarMockServer({ scenario = 'normal', delayMs = 1400 
       }
       const path = url.pathname.replace(/^\/api/, '');
       state.requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams),
-        bodyKeys: input && typeof input === 'object' ? Object.keys(input) : [], hasBody: raw.length > 0,
+        bodyKeys: input && typeof input === 'object' ? Object.keys(input) : [], hasBody: length > 0,
         csrf: req.headers['x-xsrf-token'] === TOKEN });
       if (state.requests.length > 300) state.requests.shift();
       if (path === '/auth/login' && req.method === 'POST') {
@@ -107,6 +109,11 @@ export function createNoteRadarMockServer({ scenario = 'normal', delayMs = 1400 
       const activeState = state;
       const delay = Math.min(5000, Math.max(0, Number(state.delays[url.pathname]) || 0));
       if (delay) await wait(delay);
+      if (growth) {
+        if (activeState.scenario === 'slow-recommendations') await wait(delayMs);
+        const { status, data } = await growthReply(Buffer.concat(parts), req.headers['content-type'], activeState);
+        return json(res, status, data);
+      }
       if (path === '/note-radar/me' && req.method === 'GET') return json(res, 200, summaryData(activeState));
       if (path === '/note-radar/recommendations' && req.method === 'GET') {
         const filters = Object.fromEntries(url.searchParams);

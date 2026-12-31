@@ -22,7 +22,7 @@ import ResetPasswordConfirm from './pages/ResetPasswordConfirm';
 import Ddr from './pages/Ddr';
 import GoogleSignup from './pages/GoogleSignup';
 import { RouteContentSpinner } from './components/common/Spinner';
-import { ENABLE_LAYOUT_ANALYSIS, ENABLE_NOTE_RADAR, ENABLE_RIVAL_COLLECTION } from './config/features';
+import { ENABLE_LAYOUT_ANALYSIS, ENABLE_NOTE_RADAR, ENABLE_NOTE_RADAR_GROWTH, ENABLE_RIVAL_COLLECTION } from './config/features';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Scores = lazy(() => import('./pages/Scores'));
@@ -37,6 +37,7 @@ const IidxLinkPopup = lazy(() => import('./pages/IidxLinkPopup'));
 const NoteRadarLayout = lazy(() => import('./pages/NoteRadarLayout'));
 const NoteRadar = lazy(() => import('./pages/NoteRadar'));
 const NoteRadarCategory = lazy(() => import('./pages/NoteRadarCategory'));
+const NoteRadarGrowth = ENABLE_NOTE_RADAR_GROWTH ? lazy(() => import('./pages/NoteRadarGrowth')) : null;
 const NoteRadarGoals = lazy(() => import('./pages/NoteRadarGoals'));
 const NoteRadarImport = lazy(() => import('./pages/NoteRadarImport'));
 
@@ -136,6 +137,7 @@ function AppRoutes() {
           {ENABLE_NOTE_RADAR && <Route path="/note-radar" element={<NoteRadarLayout />}>
             <Route index element={<NoteRadar />} />
             <Route path="categories/:category" element={<NoteRadarCategory />} />
+            {ENABLE_NOTE_RADAR_GROWTH && <Route path="growth" element={<NoteRadarGrowth />} />}
             <Route path="goals" element={<NoteRadarGoals />} />
           </Route>}
           <Route path="/profile" element={<Profile />} />
